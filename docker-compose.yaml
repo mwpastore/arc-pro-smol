@@ -54,6 +54,11 @@ services:
       # Thinking off by default; clients can still turn it on per request.
       - LLAMA_ARG_REASONING=off
       - BONSAI_CTX=32768
+      # Everything runs on the GPU; the CPU backend only does tiny ops (token
+      # embedding lookup). Intel OpenMP's idle threads otherwise spin, using
+      # ~15 cores during requests and competing with the GPU-feeding thread.
+      - LLAMA_ARG_THREADS=4
+      - KMP_BLOCKTIME=0
       - BONSAI_GGUF
       - BONSAI_MMPROJ
       # q4_0 KV cache: needed for the XMX decode attention below, and 4x
