@@ -34,22 +34,15 @@ services:
     image: bonsai-test:latest
     restart: unless-stopped
     build:
-      context: ./docker
-      dockerfile_inline: |
-        FROM intel/omix:0.1.0-runtime-ubuntu24.04
-
-        ENV DEBIAN_FRONTEND=noninteractive
-
-        RUN apt-get update \
-            && apt-get upgrade -y \
-            && apt-get install -y --no-install-recommends \
-                curl \
-                ca-certificates \
-            && rm -rf /var/lib/apt/lists/*
-
-        ENV BONSAI_LLAMA_BIN=/app
-
-        ENTRYPOINT ["/bin/sh", "-c", ". /opt/intel/oneapi/setvars.sh && /workspace/scripts/start_llama_server.sh"]
+      # Prism llama.cpp fork source (git submodule).
+      context: ./prism-llama.cpp
+      dockerfile: ../Dockerfile
+      args:
+        OMIX_VERSION: 0.5.0
+        # Arc Pro B50 / B580 = Battlemage G21. Compiles GPU kernels ahead of
+        # time for this device and enables the PTQ1_0/PQ2_0 XMX kernels.
+        SYCL_DEVICE_ARCH: bmg-g21
+        DNNL_PACKAGE: intel-oneapi-dnnl-devel-2026.1
     environment:
       - BONSAI_HOST=0.0.0.0
       - BONSAI_NGL=99
@@ -57,9 +50,15 @@ services:
       - BONSAI_FAMILY=bonsai25
       - BONSAI_GGUF
       - BONSAI_MMPROJ
+      # q4_0 KV cache: needed for the XMX decode attention below, and 4x
+      # smaller than f16.
+      - BONSAI_KV4=1
+      # XMX decode attention (reads the q4_0 KV cache directly).
+      - GGML_SYCL_FA_DEC_DPAS=1
+      # Repack ternary weights to 2-bit for the TernSYCL kernels.
+      - GGML_SYCL_PTQ1_T2=all
     volumes:
       - /local-models:/local-models:ro
-      - ./llama-prism-b12232-f702476:/app:ro
       - ./Bonsai-demo:/workspace:ro
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128

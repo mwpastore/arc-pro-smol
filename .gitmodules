@@ -1,0 +1,8 @@
+[submodule "Bonsai-demo"]
+	path = Bonsai-demo
+	url = https://github.com/PrismML-Eng/Bonsai-demo.git
+[submodule "prism-llama.cpp"]
+	path = prism-llama.cpp
+	url = https://github.com/PrismML-Eng/llama.cpp.git
+	branch = prism
+	shallow = true
