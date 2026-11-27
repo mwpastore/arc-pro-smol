@@ -1,0 +1,55 @@
+# Benchmarks
+
+Scripts for measuring the `bonsai` service (Prism llama.cpp fork on an Intel
+Arc Pro B50) and comparing it with upstream llama.cpp.
+
+| Script | What it measures |
+|---|---|
+| `latency.py [URL]` | The target workload: shared system prompt + tools, short answers (shell commands, tool calls). Reports median wall time, decode tok/s and draft acceptance. `REPS`, `QUIET=1`, `TEMP` env vars. |
+| `context.py [URL]` | Prefill / decode tok/s at growing context lengths (`TARGETS=64,2048,...`), prompt cache off. |
+| `ab-upstream.sh [kv-type ...]` | A/B of production vs upstream `ghcr.io/ggml-org/llama.cpp:server-intel` (one run per KV type, default `q4_0 f16`) and vs the fork with an f16 KV cache. Stops production while it runs and restarts it on exit. `UPSTREAM=0` / `FORK_F16=0` skip variants. Logs in `bench/out/`. |
+
+All variants use the same server flags (MTP draft 3 / p-min 0.1, reasoning
+off, 32k context, 4 threads). Numbers vary ±10–20% from run to run; compare
+within one run, and look at the per-request lines, not just the medians.
+
+## Why upstream needs a different GGUF
+
+The fork's `PQ2_0` and `PTQ1_0` are Prism-private GGML types (ids 142 and 143).
+Upstream rejects them (`tensor 'output.weight' has invalid ggml type 142`).
+The HF repo also ships `*-Q2_0-mtp.gguf` (upstream type 42), which is what
+`ab-upstream.sh` gives upstream; it is downloaded on first run (~7.5 GB).
+
+Upstream support request: https://github.com/ggml-org/llama.cpp/issues/29058
+("Support Prism PQ2_0 (GGML type 142) and PTQ1_0 (type 143)"). Re-run
+`ab-upstream.sh` once that lands, or when upstream's SYCL Q2_0 path improves.
+
+## Results (2026-11-27, upstream `ed2153e`, fork `prism-b12232-f702476`)
+
+Small tasks (`latency.py`, warm prompt cache):
+
+| Variant | Median wall | Decode | Accept |
+|---|---|---|---|
+| Fork + PTQ1_0-mtp, q4_0 KV (production) | 780–890 ms | 41–48 tok/s | 56–68% |
+| Fork + PTQ1_0-mtp, f16 KV | 690–810 ms | 48–53 tok/s | 59–69% |
+| Upstream + Q2_0-mtp, q4_0 KV | ~2170–2400 ms | 17–20 tok/s | 61–69% |
+| Upstream + Q2_0-mtp, f16 KV | ~2220–2400 ms | 15–17 tok/s | 61–67% |
+
+Context sweep (`context.py`, prefill / decode tok/s):
+
+| Variant | ~2k | ~8k | ~16k |
+|---|---|---|---|
+| Fork, q4_0 KV | 410–650 / 32–41 | 350–690 / 30–41 | 345–675 / 32–56 |
+| Fork, f16 KV | 572 / 45 | 517 / 34 | 430 / 24 |
+| Upstream, q4_0 KV | 156 / 13 | 148 / 13 | 165 / 12 |
+| Upstream, f16 KV | 148 / 11 | 167 / 11 | 163 / 9 |
+
+Takeaways:
+
+- Upstream is ~3x slower on every measure, mainly because it has no fast
+  ternary kernels on SYCL. Reading a ~25-token prompt takes ~1.1 s on upstream
+  vs ~0.35 s on the fork. MTP acceptance is the same, and so are the answers.
+- On the fork, f16 KV is ~10–15% faster than q4_0 KV for short prompts.
+  q4_0 + XMX decode attention only pulls ahead at long context (~16k+).
+  Prism's SYCL preset (`presets/llama.cpp/mtp-sycl.json` in the HF repo) also
+  uses f16 KV.
