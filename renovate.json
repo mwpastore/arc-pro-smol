@@ -1,0 +1,48 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "ignorePaths": ["Bonsai-demo/**", "prism-llama.cpp/**"],
+  "git-submodules": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "description": "Intel omix base image, pinned via OMIX_VERSION in Dockerfile and docker-compose.yaml",
+      "customType": "regex",
+      "managerFilePatterns": ["/^Dockerfile$/", "/^docker-compose\\.yaml$/"],
+      "matchStrings": ["OMIX_VERSION[=:]\\s*(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "intel/omix",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)-devel-ubuntu24\\.04$"
+    },
+    {
+      "description": "Base images in docker-compose dockerfile_inline blocks",
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker-compose\\.yaml$/"],
+      "matchStrings": ["FROM (?<depName>[\\w./-]+):(?<currentValue>[\\w.-]+)"],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "omix FROM lines use ${OMIX_VERSION}; the custom manager above updates them",
+      "matchManagers": ["dockerfile"],
+      "matchDepNames": ["docker.io/intel/omix"],
+      "enabled": false
+    },
+    {
+      "matchDepNames": ["intel/omix"],
+      "prBodyNotes": [
+        "The fork links against this oneAPI release: bump `DNNL_PACKAGE` (Dockerfile + docker-compose.yaml) to the matching `intel-oneapi-dnnl-devel-<version>`, rebuild, and re-run `bench/ab-upstream.sh` before merging."
+      ]
+    },
+    {
+      "matchManagers": ["git-submodules"],
+      "schedule": ["before 6am on monday"],
+      "prBodyNotes": [
+        "Rebuild with `docker compose build bonsai` and compare with `bench/ab-upstream.sh` before merging."
+      ]
+    }
+  ]
+}
