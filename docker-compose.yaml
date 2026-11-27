@@ -53,6 +53,8 @@ services:
       # Tuned for small, low-latency tasks (completion, simple tool calls).
       # Thinking off by default; clients can still turn it on per request.
       - LLAMA_ARG_REASONING=off
+      # Model name reported by /v1/models (comma-separate for several).
+      - LLAMA_ARG_ALIAS=bonsai2.5-27b
       - BONSAI_CTX=32768
       # Everything runs on the GPU; the CPU backend only does tiny ops (token
       # embedding lookup). Intel OpenMP's idle threads otherwise spin, using
