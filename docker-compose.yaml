@@ -63,11 +63,11 @@ services:
       - KMP_BLOCKTIME=0
       - BONSAI_GGUF
       - BONSAI_MMPROJ
-      # q4_0 KV cache: needed for the XMX decode attention below, and 4x
-      # smaller than f16.
-      - BONSAI_KV4=1
-      # XMX decode attention (reads the q4_0 KV cache directly).
-      - GGML_SYCL_FA_DEC_DPAS=1
+      # f16 KV cache (the default). ~10-15% faster than q4_0 KV for short
+      # prompts; q4_0 + XMX decode attention (BONSAI_KV4=1 plus
+      # GGML_SYCL_FA_DEC_DPAS=1) only wins on decode past ~16k context.
+      # See bench/README.md.
+      - BONSAI_KV4=0
       # Repack ternary weights to 2-bit for the TernSYCL kernels.
       - GGML_SYCL_PTQ1_T2=all
     volumes:

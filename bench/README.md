@@ -7,7 +7,7 @@ Arc Pro B50) and comparing it with upstream llama.cpp.
 |---|---|
 | `latency.py [URL]` | The target workload: shared system prompt + tools, short answers (shell commands, tool calls). Reports median wall time, decode tok/s and draft acceptance. `REPS`, `QUIET=1`, `TEMP` env vars. |
 | `context.py [URL]` | Prefill / decode tok/s at growing context lengths (`TARGETS=64,2048,...`), prompt cache off. |
-| `ab-upstream.sh [kv-type ...]` | A/B of production vs upstream `ghcr.io/ggml-org/llama.cpp:server-intel` (one run per KV type, default `q4_0 f16`) and vs the fork with an f16 KV cache. Stops production while it runs and restarts it on exit. `UPSTREAM=0` / `FORK_F16=0` skip variants. Logs in `bench/out/`. |
+| `ab-upstream.sh [kv-type ...]` | A/B of production vs upstream `ghcr.io/ggml-org/llama.cpp:server-intel` (one run per KV type, default `q4_0 f16`) and vs the fork with a q4_0 KV cache + XMX decode attention. Stops production while it runs and restarts it on exit. `UPSTREAM=0` / `FORK_Q4=0` skip variants. Logs in `bench/out/`. |
 
 All variants use the same server flags (MTP draft 3 / p-min 0.1, reasoning
 off, 32k context, 4 threads). Numbers vary ±10–20% from run to run; compare
@@ -30,8 +30,8 @@ Small tasks (`latency.py`, warm prompt cache):
 
 | Variant | Median wall | Decode | Accept |
 |---|---|---|---|
-| Fork + PTQ1_0-mtp, q4_0 KV (production) | 780–890 ms | 41–48 tok/s | 56–68% |
-| Fork + PTQ1_0-mtp, f16 KV | 690–810 ms | 48–53 tok/s | 59–69% |
+| Fork + PTQ1_0-mtp, q4_0 KV | 780–890 ms | 41–48 tok/s | 56–68% |
+| Fork + PTQ1_0-mtp, f16 KV (production since 2026-11-27) | 690–810 ms | 48–53 tok/s | 59–69% |
 | Upstream + Q2_0-mtp, q4_0 KV | ~2170–2400 ms | 17–20 tok/s | 61–69% |
 | Upstream + Q2_0-mtp, f16 KV | ~2220–2400 ms | 15–17 tok/s | 61–67% |
 
@@ -52,4 +52,4 @@ Takeaways:
 - On the fork, f16 KV is ~10–15% faster than q4_0 KV for short prompts.
   q4_0 + XMX decode attention only pulls ahead at long context (~16k+).
   Prism's SYCL preset (`presets/llama.cpp/mtp-sycl.json` in the HF repo) also
-  uses f16 KV.
+  uses f16 KV. Production switched to f16 KV based on this.

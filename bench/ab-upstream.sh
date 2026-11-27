@@ -1,14 +1,14 @@
 #!/bin/bash
 # A/B benchmark: the production `bonsai` service (Prism fork + BONSAI_GGUF)
 # against upstream llama.cpp's Intel image with an upstream-format GGUF, plus
-# the fork with an f16 KV cache. See bench/README.md.
+# the fork with a q4_0 KV cache. See bench/README.md.
 #
 # Usage: bench/ab-upstream.sh [kv-type ...]    (upstream KV types; default: q4_0 f16)
 #
 # Stops the `bonsai` service while the other variants run (the GPU can't hold
 # two) and always starts it again on exit. Server logs go to bench/out/.
 #
-# Overridable: UPSTREAM=0 (skip upstream), FORK_F16=0 (skip fork + f16 KV),
+# Overridable: UPSTREAM=0 (skip upstream), FORK_Q4=0 (skip fork + q4_0 KV),
 # UPSTREAM_IMAGE, UPSTREAM_GGUF (file name in the BONSAI_GGUF snapshot dir;
 # upstream can't read Prism-private PQ2_0/PTQ1_0 types), SPEC_ARGS,
 # TARGETS (context lengths for context.py), REPS.
@@ -21,7 +21,7 @@ UPSTREAM_GGUF=${UPSTREAM_GGUF:-Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf}
 SPEC_ARGS=${SPEC_ARGS:---spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-p-min 0.1}
 export TARGETS=${TARGETS:-64,2048,8192,16384}
 REPS=${REPS:-3}
-UPSTREAM=${UPSTREAM:-1} FORK_F16=${FORK_F16:-1}
+UPSTREAM=${UPSTREAM:-1} FORK_Q4=${FORK_Q4:-1}
 if [ $# -gt 0 ]; then KV_TYPES=("$@"); else KV_TYPES=(q4_0 f16); fi
 SNAP=$(dirname "$BONSAI_GGUF")
 PROD=http://localhost:8095 UP=http://localhost:8096
@@ -70,15 +70,15 @@ for kv in "${KV_TYPES[@]}"; do
   docker rm -f ab-upstream >/dev/null
 done
 
-if [ "$FORK_F16" = 1 ]; then
-  # Same service config, but the default f16 KV cache (the XMX decode-attention
-  # path only handles q4_0 KV, so it's switched off too).
+if [ "$FORK_Q4" = 1 ]; then
+  # Same service config, but a q4_0 KV cache with the XMX decode-attention
+  # path that reads it directly.
   docker compose run -d --no-deps --name ab-fork -p 8096:8080 \
-    -e BONSAI_KV4=0 -e GGML_SYCL_FA_DEC_DPAS=0 bonsai >/dev/null
-  bench "fork + $(basename "$BONSAI_GGUF"), f16 KV" "$UP"
-  docker logs ab-fork > "$OUT/fork-f16.log" 2>&1
+    -e BONSAI_KV4=1 -e GGML_SYCL_FA_DEC_DPAS=1 bonsai >/dev/null
+  bench "fork + $(basename "$BONSAI_GGUF"), q4_0 KV + DPAS" "$UP"
+  docker logs ab-fork > "$OUT/fork-q4_0.log" 2>&1
   docker rm -f ab-fork >/dev/null
 fi
 
 docker compose up -d bonsai >/dev/null
-bench "fork + $(basename "$BONSAI_GGUF") (production, q4_0 KV)" "$PROD"
+bench "fork + $(basename "$BONSAI_GGUF") (production)" "$PROD"
