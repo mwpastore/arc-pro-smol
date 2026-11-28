@@ -55,6 +55,9 @@ services:
       - LLAMA_ARG_REASONING=off
       # Model name reported by /v1/models (comma-separate for several).
       - LLAMA_ARG_ALIAS=bonsai2.5-27b
+      # Prometheus metrics at /metrics: token counts and throughput, busy and
+      # deferred requests, MTP draft acceptance.
+      - LLAMA_ARG_ENDPOINT_METRICS=1
       - BONSAI_CTX=65536
       # Everything runs on the GPU; the CPU backend only does tiny ops (token
       # embedding lookup). Intel OpenMP's idle threads otherwise spin, using
