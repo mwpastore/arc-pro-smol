@@ -23,7 +23,9 @@ export TARGETS=${TARGETS:-64,2048,8192,16384}
 REPS=${REPS:-3}
 UPSTREAM=${UPSTREAM:-1} FORK_Q4=${FORK_Q4:-1}
 if [ $# -gt 0 ]; then KV_TYPES=("$@"); else KV_TYPES=(q4_0 f16); fi
-SNAP=$(dirname "$BONSAI_GGUF")
+MODELS_DIR=${MODELS_DIR:-/local-models}
+SNAP=$(dirname "$BONSAI_GGUF")                  # container path
+HOST_SNAP=$MODELS_DIR${SNAP#/local-models}      # same directory on the host
 PROD=http://localhost:8095 UP=http://localhost:8096
 OUT=bench/out; mkdir -p "$OUT"
 
@@ -42,9 +44,9 @@ bench() {  # label url
   python3 bench/context.py "$2"
 }
 
-if [ "$UPSTREAM" = 1 ] && [ ! -f "$SNAP/$UPSTREAM_GGUF" ]; then
+if [ "$UPSTREAM" = 1 ] && [ ! -f "$HOST_SNAP/$UPSTREAM_GGUF" ]; then
   echo "downloading $UPSTREAM_GGUF"
-  docker run --rm -e HF_HOME=/local-models -e HF_TOKEN -v /local-models:/local-models hf-cli:latest \
+  docker run --rm -e HF_HOME=/local-models -e HF_TOKEN -v "$MODELS_DIR":/local-models hf-cli:latest \
     hf download prism-ml/Ternary-Bonsai-2.5-27B-GGUF "$UPSTREAM_GGUF" --revision "$(basename "$SNAP")"
 fi
 
@@ -58,7 +60,7 @@ fi
 for kv in "${KV_TYPES[@]}"; do
   # shellcheck disable=SC2086
   docker run -d --name ab-upstream -p 8096:8080 \
-    --device /dev/dri/renderD128 --device /dev/dri/card0 -v /local-models:/local-models:ro \
+    --device /dev/dri/renderD128 --device /dev/dri/card0 -v "$MODELS_DIR":/local-models:ro \
     -e LLAMA_ARG_REASONING=off -e LLAMA_ARG_THREADS=4 -e KMP_BLOCKTIME=0 \
     "$UPSTREAM_IMAGE" \
     -m "$SNAP/$UPSTREAM_GGUF" --host 0.0.0.0 --port 8080 -ngl 99 -fa on -c 65536 \

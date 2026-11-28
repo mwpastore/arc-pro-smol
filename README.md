@@ -32,9 +32,10 @@ The default config serves 64k tokens of context, shared by 4 parallel slots.
 - **Docker** with Compose v2.17 or newer (for `dockerfile_inline`).
 - **Disk:** ~7 GB for the model and vision projector, ~5 GB for the runtime
   image, and a lot more temporarily for the oneAPI build image.
-- **Model cache at `/local-models`** on the host. Models download there in the
-  Hugging Face cache layout. The download container runs as root, so the
-  directory must be writable by root.
+- **A directory for the model cache**, `/local-models` by default (set
+  `MODELS_DIR` in `.env` to change it). Models download there in the Hugging
+  Face cache layout. The download container runs as root, so the directory
+  must be writable by root.
 
 ## Quick start
 
@@ -69,8 +70,9 @@ origins, so don't expose the port beyond your LAN.
 - `model-download` is a one-shot service. It downloads the files named in
   `.env` from Hugging Face, pinned to the snapshot in their paths, and exits.
   Set `HF_TOKEN` in your shell if you need authenticated downloads.
-- To keep models somewhere else, change the `/local-models` volumes in
-  `docker-compose.yaml` and the paths in `.env` together.
+- To keep models somewhere else, set `MODELS_DIR` in `.env`. The containers
+  always see that directory as `/local-models`, so leave the `/local-models/...`
+  model paths in `.env` as they are.
 
 ## Layout
 
