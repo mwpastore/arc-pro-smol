@@ -31,7 +31,7 @@ services:
         done
 
   bonsai:
-    image: bonsai-test:latest
+    image: bonsai-arc:latest
     restart: unless-stopped
     build:
       # Prism llama.cpp fork source (git submodule).
