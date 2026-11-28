@@ -10,7 +10,7 @@ Arc Pro B50) and comparing it with upstream llama.cpp.
 | `ab-upstream.sh [kv-type ...]` | A/B of production vs upstream `ghcr.io/ggml-org/llama.cpp:server-intel` (one run per KV type, default `q4_0 f16`) and vs the fork with a q4_0 KV cache + XMX decode attention. Stops production while it runs and restarts it on exit. `UPSTREAM=0` / `FORK_Q4=0` skip variants. Logs in `bench/out/`. |
 
 All variants use the same server flags (MTP draft 3 / p-min 0.1, reasoning
-off, 32k context, 4 threads). Numbers vary ±10–20% from run to run; compare
+off, 64k context, 4 threads). Numbers vary ±10–20% from run to run; compare
 within one run, and look at the per-request lines, not just the medians.
 
 ## Why upstream needs a different GGUF
@@ -25,6 +25,9 @@ Upstream support request: https://github.com/ggml-org/llama.cpp/issues/29058
 `ab-upstream.sh` once that lands, or when upstream's SYCL Q2_0 path improves.
 
 ## Results (2026-11-27, upstream `ed2153e`, fork `prism-b12232-f702476`)
+
+These runs used a 32k context; production has run at 64k since (see
+[Context size](#context-size-2026-11-27)).
 
 Small tasks (`latency.py`, warm prompt cache):
 
@@ -53,3 +56,24 @@ Takeaways:
   q4_0 + XMX decode attention only pulls ahead at long context (~16k+).
   Prism's SYCL preset (`presets/llama.cpp/mtp-sycl.json` in the HF repo) also
   uses f16 KV. Production switched to f16 KV based on this.
+
+## Context size (2026-11-27)
+
+Production (fork + PTQ1_0-mtp, f16 KV, 4 slots sharing one KV cache) on the
+Arc Pro B50 (16,303 MiB). VRAM is from `drm-total-vram0` in the server's
+`/proc/<pid>/fdinfo`; free memory from `llama-server --list-devices`.
+
+| `BONSAI_CTX` | llama-server VRAM | Device free | Small tasks (`latency.py`) |
+|---|---|---|---|
+| 32768 | 12.4 GiB | 3,539 MiB | ~730 ms, 52 tok/s |
+| 65536 (production) | 14.6 GiB | 1,465 MiB idle, 1,316 MiB after a 57k prompt | 747–801 ms, 51 tok/s |
+
+- f16 KV costs ~68 KiB/token (16 full-attention layers + the MTP layer,
+  4 KV heads × 256 dims), so each extra 32k tokens is ~2.1 GiB, matching the
+  measured +2.2 GiB.
+- Short-task latency doesn't change with the larger cache.
+- A 57,277-token prompt (`TARGETS=60000 context.py`) runs fine at 504 tok/s
+  prefill and 14.8 tok/s decode; with f16 KV, decode at that length is slow.
+- ~1.3 GiB is left, so going much past 64k needs q4_0 KV (~3.5x more tokens
+  per GiB, but slower on short prompts) or dropping the vision projector
+  (~0.6 GiB).

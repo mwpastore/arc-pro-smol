@@ -61,7 +61,7 @@ for kv in "${KV_TYPES[@]}"; do
     --device /dev/dri/renderD128 --device /dev/dri/card0 -v /local-models:/local-models:ro \
     -e LLAMA_ARG_REASONING=off -e LLAMA_ARG_THREADS=4 -e KMP_BLOCKTIME=0 \
     "$UPSTREAM_IMAGE" \
-    -m "$SNAP/$UPSTREAM_GGUF" --host 0.0.0.0 --port 8080 -ngl 99 -fa on -c 32768 \
+    -m "$SNAP/$UPSTREAM_GGUF" --host 0.0.0.0 --port 8080 -ngl 99 -fa on -c 65536 \
     --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --jinja \
     --mmproj "$BONSAI_MMPROJ" --image-max-tokens 1024 \
     $SPEC_ARGS --cache-type-k "$kv" --cache-type-v "$kv" >/dev/null
