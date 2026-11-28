@@ -39,8 +39,8 @@ The default config serves 64k tokens of context, shared by 4 parallel slots.
 ## Quick start
 
 ```sh
-git clone --recurse-submodules <this repo>
-cd <this repo>
+git clone --recurse-submodules https://github.com/mwpastore/arc-pro-smol.git
+cd arc-pro-smol
 
 # Check the B50's device nodes. With an iGPU or a second GPU it may be
 # card1 / renderD129; if so, update `devices:` in docker-compose.yaml.
