@@ -44,7 +44,7 @@ git clone --recurse-submodules https://github.com/mwpastore/arc-pro-smol.git
 cd arc-pro-smol
 
 # Check the B50's device nodes. With an iGPU or a second GPU it may be
-# card1 / renderD129; if so, update `devices:` in docker-compose.yaml.
+# card1 / renderD129; if so, set GPU_CARD and GPU_RENDER in .env.
 ls -l /dev/dri/by-path/
 
 # Build (compiles the SYCL kernels ahead of time for the B50; takes a while),
@@ -80,7 +80,7 @@ origins, so don't expose the port beyond your LAN.
 |---|---|
 | `docker-compose.yaml` | `model-download` (one-shot) and `bonsai` (the server). Every tuning setting is commented. |
 | `Dockerfile` | Builds the fork with oneAPI from `intel/omix:0.5.0-devel`, runs it on `intel/omix:0.5.0-runtime`. |
-| `.env` | Which GGUF and vision projector to run. |
+| `.env` | Host model directory, which GGUF and vision projector to run, and the GPU device nodes. |
 | `prism-llama.cpp/` | Prism's llama.cpp fork (submodule, `prism` branch). |
 | `Bonsai-demo/` | Prism's launch scripts (submodule). Mounted read-only into the container, where they turn the `BONSAI_*` variables into `llama-server` flags. |
 | `bench/` | Latency and context benchmarks, plus an A/B script against upstream llama.cpp. See [bench/README.md](bench/README.md). |

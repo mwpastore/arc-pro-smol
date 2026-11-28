@@ -24,6 +24,7 @@ REPS=${REPS:-3}
 UPSTREAM=${UPSTREAM:-1} FORK_Q4=${FORK_Q4:-1}
 if [ $# -gt 0 ]; then KV_TYPES=("$@"); else KV_TYPES=(q4_0 f16); fi
 MODELS_DIR=${MODELS_DIR:-/local-models}
+GPU_CARD=${GPU_CARD:-/dev/dri/card0} GPU_RENDER=${GPU_RENDER:-/dev/dri/renderD128}
 SNAP=$(dirname "$BONSAI_GGUF")                  # container path
 HOST_SNAP=$MODELS_DIR${SNAP#/local-models}      # same directory on the host
 PROD=http://localhost:8095 UP=http://localhost:8096
@@ -60,7 +61,7 @@ fi
 for kv in "${KV_TYPES[@]}"; do
   # shellcheck disable=SC2086
   docker run -d --name ab-upstream -p 8096:8080 \
-    --device /dev/dri/renderD128 --device /dev/dri/card0 -v "$MODELS_DIR":/local-models:ro \
+    --device "$GPU_RENDER" --device "$GPU_CARD" -v "$MODELS_DIR":/local-models:ro \
     -e LLAMA_ARG_REASONING=off -e LLAMA_ARG_THREADS=4 -e KMP_BLOCKTIME=0 \
     "$UPSTREAM_IMAGE" \
     -m "$SNAP/$UPSTREAM_GGUF" --host 0.0.0.0 --port 8080 -ngl 99 -fa on -c 65536 \

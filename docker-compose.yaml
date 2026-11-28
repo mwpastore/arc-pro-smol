@@ -74,8 +74,8 @@ services:
       - ${MODELS_DIR:-/local-models}:/local-models:ro
       - ./Bonsai-demo:/workspace:ro
     devices:
-      - /dev/dri/renderD128:/dev/dri/renderD128
-      - /dev/dri/card0:/dev/dri/card0
+      - ${GPU_RENDER:-/dev/dri/renderD128}:${GPU_RENDER:-/dev/dri/renderD128}
+      - ${GPU_CARD:-/dev/dri/card0}:${GPU_CARD:-/dev/dri/card0}
     ports:
       - "8095:8080"
     depends_on:
