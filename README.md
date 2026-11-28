@@ -85,6 +85,7 @@ origins, so don't expose the port beyond your LAN.
 | `Bonsai-demo/` | Prism's launch scripts (submodule). Mounted read-only into the container, where they turn the `BONSAI_*` variables into `llama-server` flags. |
 | `bench/` | Latency and context benchmarks, plus an A/B script against upstream llama.cpp. See [bench/README.md](bench/README.md). |
 | `renovate.json` | Renovate config for the submodules and pinned base images. |
+| `.claude/skills/update-and-regress/` | Runbook (and Claude Code skill) for taking updates: tag a rollback image, capture a baseline, merge Renovate PRs, rebuild, compare. |
 
 ## Tuning
 
