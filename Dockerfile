@@ -5,7 +5,7 @@
 ARG OMIX_VERSION=0.5.0
 
 # Web UI, embedded into llama-server at build time.
-FROM docker.io/node:24-bookworm-slim AS ui
+FROM docker.io/node:26-bookworm-slim AS ui
 WORKDIR /src/tools/ui
 COPY tools/ui/package.json tools/ui/package-lock.json ./
 RUN npm ci
