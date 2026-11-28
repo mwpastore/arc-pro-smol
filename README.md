@@ -190,3 +190,9 @@ echo 2600 | sudo tee /sys/class/drm/card0/device/tile0/gt0/freq0/min_freq
 The model, the llama.cpp fork and the launch scripts are by
 [Prism ML](https://huggingface.co/prism-ml); see their model card for the
 model license. This repo only wires them together and records the tuning.
+
+## License
+
+This repo's own files are under the [MIT License](LICENSE). The submodules keep
+their own licenses: Prism's llama.cpp fork is MIT, and Bonsai-demo is
+Apache 2.0.
