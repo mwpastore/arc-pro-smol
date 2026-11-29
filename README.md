@@ -147,10 +147,16 @@ with no speed loss.
 ### Model file: PTQ1_0 vs PQ2_0
 
 The repo publishes the same ternary weights in two Prism-specific packings.
-`PTQ1_0` (6.2 GB) is denser than `PQ2_0` (7.5 GB), and is Prism's
-recommendation for SYCL. `GGML_SYCL_PTQ1_T2=all` repacks it at load time for
-the fork's fast ternary kernels. Switch files by editing `BONSAI_GGUF` in
-`.env`.
+`PTQ1_0` (6.2 GB, 1.75 bits per weight) is smaller on disk than `PQ2_0`
+(7.5 GB), and is Prism's recommendation for SYCL. `GGML_SYCL_PTQ1_T2=all`
+repacks it at load time for the fork's fast ternary kernels. Switch files by
+editing `BONSAI_GGUF` in `.env`.
+
+The saving is on disk and in download size only. On the B50, the fork's
+XMX/TernSYCL kernels store every ternary tensor at ~2.125 bits per weight, so
+the weights take ~6.7 GiB of VRAM with either file. Ports for other GPUs that
+read `PTQ1_0` as stored fit in less, which is part of why the model runs on
+8 GB cards (with a small context, no vision projector and one slot).
 
 ### Parallel slots: `LLAMA_ARG_N_PARALLEL`
 
