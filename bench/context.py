@@ -1,6 +1,8 @@
 """Prefill/decode speed at increasing context lengths (no prompt cache).
 
 Usage: [TARGETS=64,2048,8192] python3 context.py [URL]
+
+Each target must fit in one slot (16k with the default 4 split slots).
 """
 import json, os, sys, urllib.request
 
@@ -15,7 +17,7 @@ def post(path, body):
 para = ("The history of computing spans centuries, from mechanical calculators to "
         "modern processors with billions of transistors. ")
 ntok = len(post("/tokenize", {"content": para})["tokens"])
-for target in [int(x) for x in os.environ.get("TARGETS", "64,2048,8192,16384,32768").split(",")]:
+for target in [int(x) for x in os.environ.get("TARGETS", "64,2048,8192,16384").split(",")]:
     prompt = para * max(1, target // ntok) + "\nWrite a long essay continuing this topic:\n"
     res = post("/completion", {"prompt": prompt, "n_predict": 256, "cache_prompt": False,
                                "ignore_eos": True, "temperature": 0})

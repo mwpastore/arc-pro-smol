@@ -59,6 +59,11 @@ services:
       # deferred requests, MTP draft acceptance.
       - LLAMA_ARG_ENDPOINT_METRICS=1
       - BONSAI_CTX=65536
+      # 4 slots, each with a fixed 1/4 of the KV cache (16k tokens). Prompts
+      # past a slot's share are refused, and one big request can't push the
+      # other slots' cached prompts out.
+      - LLAMA_ARG_N_PARALLEL=4
+      - LLAMA_ARG_KV_UNIFIED=0
       # Everything runs on the GPU; the CPU backend only does tiny ops (token
       # embedding lookup). Intel OpenMP's idle threads otherwise spin, using
       # ~15 cores during requests and competing with the GPU-feeding thread.

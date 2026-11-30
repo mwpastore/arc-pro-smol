@@ -74,7 +74,8 @@ Arc Pro B50 (16,303 MiB). VRAM is from `drm-total-vram0` in the server's
   4 KV heads × 256 dims), so each extra 32k tokens is ~2.1 GiB, matching the
   measured +2.2 GiB.
 - Short-task latency doesn't change with the larger cache.
-- A 57,277-token prompt (`TARGETS=60000 context.py`) runs fine at 504 tok/s
+- A 57,277-token prompt (`TARGETS=60000 context.py`, measured with one unified
+  cache before the slots were split) runs fine at 504 tok/s
   prefill and 14.8 tok/s decode; with f16 KV, decode at that length is slow.
 - ~1.3 GiB is left, so going much past 64k needs q4_0 KV (~3.5x more tokens
   per GiB, but slower on short prompts) or dropping the vision projector

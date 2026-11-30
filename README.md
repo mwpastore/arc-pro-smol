@@ -20,7 +20,8 @@ are git submodules.
 | Decode as context grows (`llama-bench`, no speculation, 0 / 8k / 32k) | 22.6 / 18.8 / 11.2 tok/s (Bonsai-demo's prebuilt binary) | 25.7 / 24.9 / 22.6 tok/s (source build, q4_0 KV) |
 | CPU use while serving | ~15 cores busy (OpenMP spinning) | ~1 core |
 
-The default config serves 64k tokens of context, shared by 4 parallel slots.
+The default config has a 64k-token KV cache split into 4 parallel slots of 16k
+tokens each.
 
 ## Prerequisites
 
@@ -108,14 +109,16 @@ faster, and it fits ~3.5× more tokens in the same memory:
 ```
 
 With f16 KV, decode (with MTP) drops to ~15 tok/s at ~57k tokens of context.
+(Prompts that long need a bigger slot; see Parallel slots below.)
 With q4_0 + DPAS, `llama-bench` decode stays at 23–26 tok/s out to 32k, even
 without speculation.
 
 ### Context size: `BONSAI_CTX`
 
-The default is 65536. An f16 KV cache costs ~68 KiB per token, about
-2.1 GiB per 32k. At 64k the server uses 14.6 GiB of the B50's 16 GiB, leaving
-~1.3 GiB free even with the context full. To go beyond that, switch to q4_0 KV
+The default is 65536, the total across all slots (see below). An f16 KV cache
+costs ~68 KiB per token, about 2.1 GiB per 32k. At 64k the server uses
+14.6 GiB of the B50's 16 GiB, leaving ~1.3 GiB free even with the context
+full. To go beyond that, switch to q4_0 KV
 (above), or set `BONSAI_MMPROJ_CPU=1`. That moves the vision projector to the
 CPU, freeing ~0.6 GiB at the cost of slower image input. (Untested here.)
 
@@ -160,10 +163,19 @@ read `PTQ1_0` as stored fit in less, which is part of why the model runs on
 
 ### Parallel slots: `LLAMA_ARG_N_PARALLEL`
 
-The server defaults to 4 slots sharing one KV cache. Concurrent requests (say,
-command completion and atuin at the same time) are batched rather than queued.
-Each slot keeps its own cached prompt prefix, so switching between clients
-with different system prompts stays fast.
+4 slots, each with a fixed quarter of the KV cache (`LLAMA_ARG_KV_UNIFIED=0`),
+so a request can use at most `BONSAI_CTX / 4` = 16,384 tokens. Larger prompts
+are refused right away with HTTP 400 (`exceed_context_size_error`).
+Concurrent requests (say, command completion and atuin at the same time) are
+batched rather than queued. Each slot keeps its own cached prompt prefix, so
+switching between clients with different system prompts stays fast.
+
+llama-server's default is one unified cache shared by all slots
+(`LLAMA_ARG_KV_UNIFIED=1`). Then a single request can use the whole 64k, but
+it can also push the other slots' cached prompts out of the cache, so their
+next requests reread the whole prompt. To keep the shared pool but still cap
+each request, the fork also has `LLAMA_ARG_KV_UNIFIED_PER_SLOT=<tokens>`. For
+one long-context client, set `LLAMA_ARG_N_PARALLEL=1`.
 
 ### Build: `SYCL_DEVICE_ARCH`
 
