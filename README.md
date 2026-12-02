@@ -20,7 +20,7 @@ are git submodules.
 | Decode as context grows (`llama-bench`, no speculation, 0 / 8k / 32k) | 22.6 / 18.8 / 11.2 tok/s (Bonsai-demo's prebuilt binary) | 25.7 / 24.9 / 22.6 tok/s (source build, q4_0 KV) |
 | CPU use while serving | ~15 cores busy (OpenMP spinning) | ~1 core |
 
-The default config has an 80k-token KV cache split into 4 parallel slots of 20k
+The default config has a 72k-token KV cache split into 4 parallel slots of 18k
 tokens each.
 
 ## Prerequisites
@@ -115,11 +115,11 @@ without speculation.
 
 ### Context size: `BONSAI_CTX`
 
-The default is 81920, the total across all slots (see below). An f16 KV cache
-costs ~68 KiB per token, about 2.1 GiB per 32k. At 81920 the B50 has ~0.6 GiB
-free after boot and ~0.2 GiB under load, including with all four slots full
-(see [bench/README.md](bench/README.md#context-size)). That is close to the
-limit; 65536 leaves ~1.3 GiB. To go beyond that, switch to q4_0 KV
+The default is 73728, the total across all slots (see below). An f16 KV cache
+costs ~68 KiB per token, about 2.1 GiB per 32k. At 73728 the B50 has ~1.1 GiB
+free after boot and ~0.6 GiB under load, including large images and all four
+slots full (see [bench/README.md](bench/README.md#context-size)). 81920 also
+runs, but large images leave only ~55 MiB free. To go beyond that, switch to q4_0 KV
 (above), or set `BONSAI_MMPROJ_CPU=1`. That moves the vision projector to the
 CPU, freeing ~0.6 GiB at the cost of slower image input. (Untested here.)
 
@@ -165,14 +165,14 @@ read `PTQ1_0` as stored fit in less, which is part of why the model runs on
 ### Parallel slots: `LLAMA_ARG_N_PARALLEL`
 
 4 slots, each with a fixed quarter of the KV cache (`LLAMA_ARG_KV_UNIFIED=0`),
-so a request can use at most `BONSAI_CTX / 4` = 20,480 tokens. Larger prompts
+so a request can use at most `BONSAI_CTX / 4` = 18,432 tokens. Larger prompts
 are refused right away with HTTP 400 (`exceed_context_size_error`).
 Concurrent requests (say, command completion and atuin at the same time) are
 batched rather than queued. Each slot keeps its own cached prompt prefix, so
 switching between clients with different system prompts stays fast.
 
 llama-server's default is one unified cache shared by all slots
-(`LLAMA_ARG_KV_UNIFIED=1`). Then a single request can use the whole 80k, but
+(`LLAMA_ARG_KV_UNIFIED=1`). Then a single request can use the whole 72k, but
 it can also push the other slots' cached prompts out of the cache, so their
 next requests reread the whole prompt. To keep the shared pool but still cap
 each request, the fork also has `LLAMA_ARG_KV_UNIFIED_PER_SLOT=<tokens>`. For

@@ -82,7 +82,7 @@ Arc Pro B50 (16,303 MiB). VRAM is from `drm-total-vram0` in the server's
   per GiB, but slower on short prompts) or dropping the vision projector
   (~0.6 GiB).
 
-### 81920 (production since 2026-12-02)
+### 81920 (2026-12-02)
 
 Four split slots of 20,480 tokens each. Free device memory from
 `llama-server --list-devices`:
@@ -98,8 +98,45 @@ Four split slots of 20,480 tokens each. Free device memory from
 
 - Free memory settles at ~0.2 GiB and held there with every slot full, so
   81920 is about the limit for f16 KV with the vision projector on the GPU.
+- Large images take more: after 1080p and larger images (~1,040 tokens each
+  at the default `--image-max-tokens 1024`), free memory fell to 55 MiB and
+  stayed there through 4 concurrent images. Nothing failed, but that margin
+  is why production runs at 73728.
 - Short-task latency and 4-concurrent throughput match 65536 within noise.
 - Four full slots at once are slow: the two rounds took 176 s and 244 s
   (313–435 tok/s of prompt across the slots, against 712 tok/s for one slot
-  alone). There is no matching run at 65536, so it is not known whether the
-  tight memory contributes.
+  alone). The same fill at 73728 took 233 s with 0.6 GiB free, so tight
+  memory is not the cause.
+
+### 73728 (production since 2026-12-02)
+
+Four split slots of 18,432 tokens each, `--image-max-tokens 1024`, vision
+projector on the GPU.
+
+| Step | Result | Device free after |
+|---|---|---|
+| Fresh boot | healthy | 1,111 MiB |
+| `latency.py` | 740 ms median, 49.3 tok/s | 849 MiB |
+| Images: 448×448, 1920×1080, 3000×2000 | 0.7 s / 3.3–4.2 s / 3.3 s prompt time, all read correctly | 696 MiB |
+| One 16,705-token prompt (`TARGETS=17500 context.py`) | 678 tok/s prefill, 29.6 tok/s decode | 696 MiB |
+| `LEVELS=4 concurrency.py` | 1.42 req/s short tasks, 69.3 tok/s sustained | 603 MiB |
+| 4 concurrent 1080p images | 26.0 s total | 603 MiB |
+| All four slots full (4 × 17,192-token prompt + 256 generated) | 233 s, no errors, nothing truncated | 603 MiB |
+
+### Vision settings tried (2026-12-02)
+
+Both were rejected; production keeps `--image-max-tokens 1024` with the
+projector on the GPU. The test page is 3000×2000 with 6-character codes at
+14–44 px; 18 px and larger are read correctly in every configuration.
+
+| Configuration | 1080p image, prompt time | 14 px codes read | Device free after |
+|---|---|---|---|
+| Cap 1024, projector on GPU (production) | ~3.3 s, ~1,040 tokens | 0 of 4 | 603 MiB at 73728 |
+| Cap 2048, projector on CPU (`BONSAI_MMPROJ_CPU=1`), ctx 81920 | ~80 s, ~2,070 tokens | 2 of 4 | 1,018 MiB |
+| Cap 2048, projector on GPU, ctx 73728 | 10–14 s, ~2,070 tokens | 0 of 4 | 336 MiB |
+
+- The CPU projector is slow at any size (a 448×448 image goes from 0.7 s to
+  5.5 s) because it runs on `LLAMA_ARG_THREADS=4`.
+- Images are encoded one after another: 4 concurrent large images take about
+  as long as 4 in sequence.
+- For fine print in a large screenshot, crop before sending.
