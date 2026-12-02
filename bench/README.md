@@ -7,6 +7,7 @@ Arc Pro B50) and comparing it with upstream llama.cpp.
 |---|---|
 | `latency.py [URL]` | The target workload: shared system prompt + tools, short answers (shell commands, tool calls). Reports median wall time, decode tok/s and draft acceptance. `REPS`, `QUIET=1`, `TEMP` env vars. |
 | `context.py [URL]` | Prefill / decode tok/s at growing context lengths (`TARGETS=64,2048,...`), prompt cache off. |
+| `concurrency.py [URL]` | Throughput and latency at N concurrent requests (`LEVELS=1,2,4`): the `latency.py` tasks and sustained 256-token generations. Uses only the OpenAI endpoints, so it also runs against other servers (`MODEL=name`). |
 | `regress.sh capture\|compare\|llama-bench` | Before/after regression checks for image updates: snapshot the running server, compare two snapshots, and run an alternating `llama-bench` A/B of `bonsai-arc:latest` vs `:prev`. Runbook: [.claude/skills/update-and-regress/SKILL.md](../.claude/skills/update-and-regress/SKILL.md). |
 | `vision.py [URL]` | Vision smoke test: a solid-red PNG should come back as "Red". |
 | `ab-upstream.sh [kv-type ...]` | A/B of production vs upstream `ghcr.io/ggml-org/llama.cpp:server-intel` (one run per KV type, default `q4_0 f16`) and vs the fork with a q4_0 KV cache + XMX decode attention. Stops production while it runs and restarts it on exit. `UPSTREAM=0` / `FORK_Q4=0` skip variants. Logs in `bench/out/`. |
