@@ -30,7 +30,7 @@ Upstream support request: https://github.com/ggml-org/llama.cpp/issues/29058
 ## Results (2026-11-27, upstream `ed2153e`, fork `prism-b12232-f702476`)
 
 These runs used a 32k context; production has run at 64k since (see
-[Context size](#context-size-2026-11-27)).
+[Context size](#context-size)).
 
 Small tasks (`latency.py`, warm prompt cache):
 
@@ -60,16 +60,16 @@ Takeaways:
   Prism's SYCL preset (`presets/llama.cpp/mtp-sycl.json` in the HF repo) also
   uses f16 KV. Production switched to f16 KV based on this.
 
-## Context size (2026-11-27)
+## Context size
 
-Production (fork + PTQ1_0-mtp, f16 KV, 4 slots sharing one KV cache) on the
+Measured 2026-11-27 (fork + PTQ1_0-mtp, f16 KV, 4 slots sharing one KV cache) on the
 Arc Pro B50 (16,303 MiB). VRAM is from `drm-total-vram0` in the server's
 `/proc/<pid>/fdinfo`; free memory from `llama-server --list-devices`.
 
 | `BONSAI_CTX` | llama-server VRAM | Device free | Small tasks (`latency.py`) |
 |---|---|---|---|
 | 32768 | 12.4 GiB | 3,539 MiB | ~730 ms, 52 tok/s |
-| 65536 (production) | 14.6 GiB | 1,465 MiB idle, 1,316 MiB after a 57k prompt | 747–801 ms, 51 tok/s |
+| 65536 | 14.6 GiB | 1,465 MiB idle, 1,316 MiB after a 57k prompt | 747–801 ms, 51 tok/s |
 
 - f16 KV costs ~68 KiB/token (16 full-attention layers + the MTP layer,
   4 KV heads × 256 dims), so each extra 32k tokens is ~2.1 GiB, matching the
@@ -78,6 +78,28 @@ Arc Pro B50 (16,303 MiB). VRAM is from `drm-total-vram0` in the server's
 - A 57,277-token prompt (`TARGETS=60000 context.py`, measured with one unified
   cache before the slots were split) runs fine at 504 tok/s
   prefill and 14.8 tok/s decode; with f16 KV, decode at that length is slow.
-- ~1.3 GiB is left, so going much past 64k needs q4_0 KV (~3.5x more tokens
+- ~1.3 GiB is left at 64k, so going much past 80k needs q4_0 KV (~3.5x more tokens
   per GiB, but slower on short prompts) or dropping the vision projector
   (~0.6 GiB).
+
+### 81920 (production since 2026-12-02)
+
+Four split slots of 20,480 tokens each. Free device memory from
+`llama-server --list-devices`:
+
+| Step | Result | Device free after |
+|---|---|---|
+| Fresh boot | healthy | 565 MiB |
+| `latency.py` | 803 ms median, 49.2 tok/s | 301 MiB |
+| `vision.py` | correct | 288 MiB |
+| One 18,616-token prompt (`TARGETS=19500 context.py`) | 712 tok/s prefill, 33.3 tok/s decode | 286 MiB |
+| `LEVELS=4 concurrency.py` | 1.37 req/s short tasks, 94.4 tok/s sustained | 194 MiB |
+| All four slots full (4 × 19,106-token prompt + 256 generated), two rounds | no errors, nothing truncated | 193 MiB throughout |
+
+- Free memory settles at ~0.2 GiB and held there with every slot full, so
+  81920 is about the limit for f16 KV with the vision projector on the GPU.
+- Short-task latency and 4-concurrent throughput match 65536 within noise.
+- Four full slots at once are slow: the two rounds took 176 s and 244 s
+  (313–435 tok/s of prompt across the slots, against 712 tok/s for one slot
+  alone). There is no matching run at 65536, so it is not known whether the
+  tight memory contributes.

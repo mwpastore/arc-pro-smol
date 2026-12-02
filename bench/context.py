@@ -2,7 +2,7 @@
 
 Usage: [TARGETS=64,2048,8192] python3 context.py [URL]
 
-Each target must fit in one slot (16k with the default 4 split slots).
+Each target must fit in one slot (20k with the default 4 split slots).
 """
 import json, os, sys, urllib.request
 

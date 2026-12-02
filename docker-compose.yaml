@@ -58,8 +58,8 @@ services:
       # Prometheus metrics at /metrics: token counts and throughput, busy and
       # deferred requests, MTP draft acceptance.
       - LLAMA_ARG_ENDPOINT_METRICS=1
-      - BONSAI_CTX=65536
-      # 4 slots, each with a fixed 1/4 of the KV cache (16k tokens). Prompts
+      - BONSAI_CTX=81920
+      # 4 slots, each with a fixed 1/4 of the KV cache (20k tokens). Prompts
       # past a slot's share are refused, and one big request can't push the
       # other slots' cached prompts out.
       - LLAMA_ARG_N_PARALLEL=4
