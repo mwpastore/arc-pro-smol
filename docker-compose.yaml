@@ -54,7 +54,7 @@ services:
       # Thinking off by default; clients can still turn it on per request.
       - LLAMA_ARG_REASONING=off
       # Model name reported by /v1/models (comma-separate for several).
-      - LLAMA_ARG_ALIAS=bonsai2.5-27b
+      - LLAMA_ARG_ALIAS=ternary-bonsai-2.5-27b
       # Prometheus metrics at /metrics: token counts and throughput, busy and
       # deferred requests, MTP draft acceptance.
       - LLAMA_ARG_ENDPOINT_METRICS=1
