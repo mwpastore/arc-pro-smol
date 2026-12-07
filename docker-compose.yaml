@@ -49,6 +49,10 @@ services:
     environment:
       - OLLAYA_HOST=ollaya:11435
       - HF_TOKEN
+    # The image declares a volume here; mounting the server's (read-only: this is only a client)
+    # stops each new container from leaving an anonymous one behind.
+    volumes:
+      - ollaya_data:/home/ollaya/.ollaya:ro
     depends_on:
       ollaya:
         condition: service_healthy
