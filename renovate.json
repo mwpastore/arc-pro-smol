@@ -1,47 +1,31 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "ignorePaths": ["Bonsai-demo/**", "prism-llama.cpp/**"],
-  "git-submodules": {
-    "enabled": true
-  },
   "customManagers": [
     {
-      "description": "Intel omix base image, pinned via OMIX_VERSION in Dockerfile and docker-compose.yaml",
+      "description": "Ollaya release: the base image version in Dockerfile.ollaya and the local image tag in docker-compose.yaml, updated together",
       "customType": "regex",
-      "managerFilePatterns": ["/^Dockerfile$/", "/^docker-compose\\.yaml$/"],
-      "matchStrings": ["OMIX_VERSION[=:]\\s*(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
-      "depNameTemplate": "intel/omix",
+      "managerFilePatterns": ["/^Dockerfile\\.ollaya$/", "/^docker-compose\\.yaml$/"],
+      "matchStrings": [
+        "ARG OLLAYA_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "image: ollaya-vulkan:(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "ghcr.io/ollaya-dev/ollaya",
       "datasourceTemplate": "docker",
-      "versioningTemplate": "semver",
-      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)-devel-ubuntu24\\.04$"
-    },
-    {
-      "description": "Base images in docker-compose dockerfile_inline blocks",
-      "customType": "regex",
-      "managerFilePatterns": ["/^docker-compose\\.yaml$/"],
-      "matchStrings": ["FROM (?<depName>[\\w./-]+):(?<currentValue>[\\w.-]+)"],
-      "datasourceTemplate": "docker"
+      "versioningTemplate": "semver"
     }
   ],
   "packageRules": [
     {
-      "description": "omix FROM lines use ${OMIX_VERSION}; the custom manager above updates them",
+      "description": "The FROM line uses ${OLLAYA_VERSION}; the custom manager above updates it",
       "matchManagers": ["dockerfile"],
-      "matchDepNames": ["docker.io/intel/omix"],
+      "matchDepNames": ["ghcr.io/ollaya-dev/ollaya"],
       "enabled": false
     },
     {
-      "matchDepNames": ["intel/omix"],
+      "matchDepNames": ["ghcr.io/ollaya-dev/ollaya"],
       "prBodyNotes": [
-        "The fork links against this oneAPI release: bump `DNNL_PACKAGE` (Dockerfile + docker-compose.yaml) to the matching `intel-oneapi-dnnl-devel-<version>`, rebuild, and re-run `bench/ab-upstream.sh` before merging."
-      ]
-    },
-    {
-      "matchManagers": ["git-submodules"],
-      "schedule": ["before 6am on monday"],
-      "prBodyNotes": [
-        "Rebuild with `docker compose build bonsai` and compare with `bench/ab-upstream.sh` before merging."
+        "Dockerfile.ollaya adds llama.cpp's Vulkan backend from the same build the new Ollaya pins. Before merging: take `LLAMA_CPP_BUILD` from `scripts/llama-cpp.sh` at the new Ollaya tag, and `VULKAN_SHA256` from that llama.cpp release's `llama-<build>-bin-ubuntu-vulkan-x64.tar.gz` asset, and update both in Dockerfile.ollaya. Then rebuild (`docker compose build ollaya`), `docker compose up -d`, and check the log shows `device=vulkan:0` and the latency in the README still holds."
       ]
     }
   ]

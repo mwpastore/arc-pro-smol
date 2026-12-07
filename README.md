@@ -1,220 +1,158 @@
-# Bonsai 2.5 27B on an Intel Arc Pro B50
+# JevK5 on an Intel Arc Pro B50, with Ollaya
 
-A Docker Compose setup for running Prism ML's
-[Ternary-Bonsai-2.5-27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF)
-on a single Intel Arc Pro B50 (16 GB), tuned for **low latency on small, simple
-tasks**: shell command completion, [atuin](https://atuin.sh) AI, short answers
-and simple tool calls. It serves an OpenAI-compatible API.
+A Docker Compose setup for running [JevK5](https://huggingface.co/alibiserikbay/JevK5-GGUF), a
+4B decision model, on a single Intel Arc Pro B50 (16 GB) with
+[Ollaya](https://github.com/ollaya-dev/ollaya). Ollaya serves TypeSafe's System One API
+(`POST /v1/systemone`), so the official TypeSafe SDK and other System One clients work against it
+unchanged, as a local stand-in for the hosted Jev model.
 
-It builds [Prism's llama.cpp fork](https://github.com/PrismML-Eng/llama.cpp)
-from source for the B50 and runs it with Prism's
-[Bonsai-demo](https://github.com/PrismML-Eng/Bonsai-demo) launch scripts. Both
-are git submodules.
+A decision model doesn't generate text. For each question it reads the probability of every
+option (or of yes/no, or of a score) in one forward pass over the prompt, and returns the choice
+and its probabilities.
 
-**What you get** (measured on a B50, details in [bench/README.md](bench/README.md)):
+**What you get** (measured on a B50 with the Vulkan backend):
 
-| | Before | After |
-|---|---|---|
-| Small task (system prompt + tools, short answer), median wall time | ~1240 ms (without speculation) | **~730–800 ms** |
-| Decode, small tasks | ~25 tok/s | **~50 tok/s** (MTP speculative decoding) |
-| Decode as context grows (`llama-bench`, no speculation, 0 / 8k / 32k) | 22.6 / 18.8 / 11.2 tok/s (Bonsai-demo's prebuilt binary) | 25.7 / 24.9 / 22.6 tok/s (source build, q4_0 KV) |
-| CPU use while serving | ~15 cores busy (OpenMP spinning) | ~1 core |
+| | |
+|---|---|
+| One question (yes/no, short message) | ~330 ms (p50 over 10 runs) |
+| Two questions (choice + yes/no, 253 input tokens) | ~670 ms |
+| Model load | ~5 s, on start-up |
+| VRAM | 4.2 GiB with the 16,384-token context |
+| CPU while serving | ~0% idle |
 
-The default config has a 72k-token KV cache split into 4 parallel slots of 18k
-tokens each.
+Each question is its own pass over the whole prompt (Qwen3.5's recurrent layers can't reuse a
+shared prefix), so time grows with the number of questions times the length of the state.
+
+## Why a custom image
+
+Ollaya publishes Linux images for the CPU and for NVIDIA (CUDA) only. Its Vulkan support, which
+covers Intel GPUs, ships only in the Windows build. But the runner itself is the same on every
+platform: at start it loads every llama.cpp backend library it finds next to the CPU ones, and
+`OLLAYA_DEVICE=vulkan` picks the first Vulkan GPU.
+
+So `Dockerfile.ollaya` starts from the official CPU image and adds:
+
+- `libggml-vulkan.so`, from the Linux Vulkan archive of the same llama.cpp build that Ollaya pins
+  (b11146 for Ollaya 0.18.0), checked against the sha256 GitHub publishes for it. Ollaya's own
+  CUDA 12 image combines archives of one build the same way.
+- Mesa's Vulkan driver for Intel GPUs (ANV, from Debian 13), which supports Battlemage.
+
+Ollaya has checked that its jevk5 answers match stock llama.cpp on an Intel Arc GPU through Vulkan
+(the Arc 140T, on Windows: 593 of 593 decisions). It has not been checked on Linux or on the B50.
 
 ## Prerequisites
 
-- **GPU:** Intel Arc Pro B50. The B580 (also Battlemage G21, `bmg-g21`) should
-  work too, but is untested here.
-- **Host:** Linux with a kernel whose `xe` driver supports Battlemage. Tested on
-  Ubuntu with Linux 7.0. No oneAPI install is needed on the host; it's all in
-  the containers.
-- **Docker** with Compose v2.17 or newer (for `dockerfile_inline`).
-- **Disk:** ~7 GB for the model and vision projector, ~5 GB for the runtime
-  image, and a lot more temporarily for the oneAPI build image.
-- **A directory for the model cache**, `/local-models` by default (set
-  `MODELS_DIR` in `.env` to change it). Models download there in the Hugging
-  Face cache layout. The download container runs as root, so the directory
-  must be writable by root.
+- **GPU:** Intel Arc Pro B50. Other Arc GPUs that Mesa's ANV driver supports should work too, but
+  are untested here.
+- **Host:** Linux with a kernel whose `xe` driver supports Battlemage. Tested on Ubuntu with
+  Linux 7.0. No GPU drivers or Vulkan packages are needed on the host; they're in the image.
+- **Docker** with Compose v2.24 or newer (for `env_file` with `required`).
+- **Disk:** ~4.5 GB for the model (in a Docker volume) and ~0.5 GB for the image.
 
 ## Quick start
 
 ```sh
-git clone --recurse-submodules https://github.com/mwpastore/arc-pro-smol.git
+git clone https://github.com/mwpastore/arc-pro-smol.git
 cd arc-pro-smol
 
-# Check the B50's device nodes. With an iGPU or a second GPU it may be
-# card1 / renderD129; if so, set GPU_CARD and GPU_RENDER in .env.
+# Check the B50's device nodes and their groups. With an iGPU or a second GPU it may be
+# card1 / renderD129; if so, set GPU_CARD and GPU_RENDER in .env. The container user needs the
+# nodes' group IDs: set GPU_RENDER_GID and GPU_VIDEO_GID in .env if they differ from 109 / 44.
 ls -l /dev/dri/by-path/
+stat -c '%n %g' /dev/dri/renderD128 /dev/dri/card0
 
-# Build (compiles the SYCL kernels ahead of time for the B50; takes a while),
-# download the model (~7 GB), and start the server.
+# Create an API key. Ollaya binds 0.0.0.0 in the container, and without a key anyone who can
+# reach the port can pull and delete models. Compose won't start without this file.
+(umask 077; printf 'OLLAYA_API_KEY=%s\n' "$(openssl rand -hex 24)" > ollaya.env)
+
+# Build the image and start the server. ollaya-warm then downloads jevk5 (~4.5 GB, from the
+# author's Hugging Face repo) the first time, and loads it.
 docker compose up -d --build
+docker compose logs ollaya | grep 'loaded model'
+# ... loaded model model=jevk5:latest device=vulkan:0 precision=Q8_0 engine=llama load_ms=4833
 
-# Wait for the model to load, then try it.
-until curl -sf localhost:8095/health; do sleep 2; done
-curl -s localhost:8095/v1/chat/completions -H 'Content-Type: application/json' -d '{
-  "model": "bonsai2.5-27b",
-  "messages": [
-    {"role": "system", "content": "Reply with only a shell command, no explanation."},
-    {"role": "user", "content": "list listening TCP ports with the owning process"}
-  ]
-}' | jq -r '.choices[0].message.content'
-# ss -tlnp
+# Try it.
+. ./ollaya.env
+curl -s localhost:11435/v1/systemone \
+  -H "Authorization: Bearer $OLLAYA_API_KEY" \
+  -H 'Content-Type: application/json' -d '{
+  "model": "jevk5",
+  "state": {"subject": "Invoice", "message": "Can I get an invoice for last month?"},
+  "questions": {
+    "intent": {
+      "type": "choice",
+      "instructions": "What does the customer want?",
+      "criteria": {
+        "invoice": "Needs an invoice or receipt",
+        "refund": "Wants money back",
+        "other": "Anything else"
+      }
+    },
+    "billing": {"type": "noul", "instructions": "Is this message about billing?"}
+  }
+}' | jq .answers
+# {
+#   "intent": {"type": "choice", "choice": "invoice", "confidence": 0.9913,
+#              "probabilities": {"invoice": 0.9942, "refund": 0.0028, "other": 0.003}},
+#   "billing": {"type": "noul", "noul": 0.8732}
+# }
 ```
 
-Point clients at `http://<host>:8095/v1` with model name `bonsai2.5-27b`. A
-web chat UI is at `http://<host>:8095/`. There is no API key, and CORS allows all
-origins, so don't expose the port beyond your LAN.
-
-- `model-download` is a one-shot service. It downloads the files named in
-  `.env` from Hugging Face, pinned to the snapshot in their paths, and exits.
-  Set `HF_TOKEN` in your shell if you need authenticated downloads.
-- To keep models somewhere else, set `MODELS_DIR` in `.env`. The containers
-  always see that directory as `/local-models`, so leave the `/local-models/...`
-  model paths in `.env` as they are.
+Point System One clients at `http://<host>:11435` with model `jevk5` and the key from
+`ollaya.env` as the bearer token (the TypeSafe SDK sends `TYPESAFE_API_KEY` this way). 11435 is
+Ollaya's default port. Requests without the key get HTTP 401. There's no TLS, so don't expose the
+port beyond your LAN.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `docker-compose.yaml` | `model-download` (one-shot) and `bonsai` (the server). Every tuning setting is commented. |
-| `Dockerfile` | Builds the fork with oneAPI from `intel/omix:0.5.0-devel`, runs it on `intel/omix:0.5.0-runtime`. |
-| `.env` | Host model directory, which GGUF and vision projector to run, and the GPU device nodes. |
-| `prism-llama.cpp/` | Prism's llama.cpp fork (submodule, `prism` branch). |
-| `Bonsai-demo/` | Prism's launch scripts (submodule). Mounted read-only into the container, where they turn the `BONSAI_*` variables into `llama-server` flags. |
-| `bench/` | Latency and context benchmarks, plus an A/B script against upstream llama.cpp. See [bench/README.md](bench/README.md). |
-| `renovate.json` | Renovate config for the submodules and pinned base images. |
-| `.claude/skills/update-and-regress/` | Runbook (and Claude Code skill) for taking updates: tag a rollback image, capture a baseline, merge Renovate PRs, rebuild, compare. |
+| `docker-compose.yaml` | `ollaya` (the server) and `ollaya-warm` (one-shot: pulls and loads the model at `up`). |
+| `Dockerfile.ollaya` | The official Ollaya CPU image plus llama.cpp's Vulkan backend and Mesa's Intel Vulkan driver. |
+| `.env` | The GPU's device nodes and their group IDs. |
+| `ollaya.env` | `OLLAYA_API_KEY`. Not in git; you create it (see Quick start). |
+| `renovate.json` | Renovate config: new Ollaya releases, with a reminder to bump the matching llama.cpp build. |
 
-## Tuning
+## Settings
 
-All settings are environment variables on the `bonsai` service in
-`docker-compose.yaml`. `BONSAI_*` variables are read by the Bonsai-demo start
-script; `LLAMA_ARG_*` variables go straight to `llama-server`. Apply changes
-with `docker compose up -d bonsai`, and measure with
-`python3 bench/latency.py` (small tasks) or `python3 bench/context.py` (long
-prompts).
+All settings are environment variables on the `ollaya` service in `docker-compose.yaml`. Apply
+changes with `docker compose up -d`.
 
-### Long contexts: q4_0 KV cache + XMX decode attention
+- **`OLLAYA_DEVICE=vulkan`**: run GGUF models on the first Vulkan GPU. If the GPU runner fails to
+  load, Ollaya falls back to the CPU and logs why, so check the `loaded model` log line for
+  `device=vulkan:0`.
+- **`OLLAYA_KEEP_ALIVE=-1`** and **`OLLAYA_MAX_LOADED_MODELS=1`**: keep one model loaded for good.
+- **`OLLAYA_MODEL`** (in `.env` or your shell): the model `ollaya-warm` pulls and loads. Default
+  `jevk5`.
 
-The default f16 KV cache is ~10–15% faster for short prompts. Past ~16k
-tokens, a q4_0 KV cache with the fork's XMX decode-attention kernel decodes
-faster, and it fits ~3.5× more tokens in the same memory:
+Ollaya 0.18.0 has no preload setting (`OLLAYA_PRELOAD` is on Ollaya's main branch but not in a
+release yet), so `ollaya-warm` sends a throwaway request to load the model at start-up. Without it,
+the first real request waits ~5 s for the load.
 
-```yaml
-      - BONSAI_KV4=1               # q4_0 KV cache
-      - GGML_SYCL_FA_DEC_DPAS=1    # XMX decode attention (only works with q4_0 KV)
-```
-
-With f16 KV, decode (with MTP) drops to ~15 tok/s at ~57k tokens of context.
-(Prompts that long need a bigger slot; see Parallel slots below.)
-With q4_0 + DPAS, `llama-bench` decode stays at 23–26 tok/s out to 32k, even
-without speculation.
-
-### Context size: `BONSAI_CTX`
-
-The default is 73728, the total across all slots (see below). An f16 KV cache
-costs ~68 KiB per token, about 2.1 GiB per 32k. At 73728 the B50 has ~1.1 GiB
-free after boot and ~0.6 GiB under load, including large images and all four
-slots full (see [bench/README.md](bench/README.md#context-size)). 81920 also
-runs, but large images leave only ~55 MiB free. To go beyond that, switch to q4_0 KV
-(above), or set `BONSAI_MMPROJ_CPU=1`. That moves the vision projector to the
-CPU, freeing ~0.6 GiB at the cost of slower image input. (Untested here.)
-
-### Speculative decoding: `BONSAI_SPECULATIVE`, `BONSAI_SPEC_NMAX`, `BONSAI_SPEC_PMIN`
-
-Bonsai 2.5's `*-mtp.gguf` files include a multi-token-prediction (MTP) head
-that drafts tokens for the model to verify. Output is the same as without it,
-and short-task decode roughly doubles (~25 → ~50 tok/s). This needs an `-mtp`
-GGUF in `.env`.
-
-We swept draft length `BONSAI_SPEC_NMAX` (1–6) against minimum draft
-probability `BONSAI_SPEC_PMIN` (0–0.6). The defaults, 3 and 0.1, were best or
-tied on total time. Prism notes that MTP slows prefill a little, so for
-workloads with long prompts and short answers, try `BONSAI_SPECULATIVE=0`.
-
-### Thinking: `LLAMA_ARG_REASONING`
-
-Set to `off` here, because thinking adds hundreds of tokens of latency to tasks
-that don't need it. Clients can still turn it on for a single request with
-`"chat_template_kwargs": {"enable_thinking": true}` in the request body.
-
-### CPU use: `LLAMA_ARG_THREADS`, `KMP_BLOCKTIME`
-
-All model layers run on the GPU, but Intel OpenMP's worker threads spin while
-idle. With the default thread count this kept ~15 cores busy during requests.
-`LLAMA_ARG_THREADS=4` and `KMP_BLOCKTIME=0` bring that down to about one core,
-with no speed loss.
-
-### Model file: PTQ1_0 vs PQ2_0
-
-The repo publishes the same ternary weights in two Prism-specific packings.
-`PTQ1_0` (6.2 GB, 1.75 bits per weight) is smaller on disk than `PQ2_0`
-(7.5 GB), and is Prism's recommendation for SYCL. `GGML_SYCL_PTQ1_T2=all`
-repacks it at load time for the fork's fast ternary kernels. Switch files by
-editing `BONSAI_GGUF` in `.env`.
-
-The saving is on disk and in download size only. On the B50, the fork's
-XMX/TernSYCL kernels store every ternary tensor at ~2.125 bits per weight, so
-the weights take ~6.7 GiB of VRAM with either file. Ports for other GPUs that
-read `PTQ1_0` as stored fit in less, which is part of why the model runs on
-8 GB cards (with a small context, no vision projector and one slot).
-
-### Parallel slots: `LLAMA_ARG_N_PARALLEL`
-
-4 slots, each with a fixed quarter of the KV cache (`LLAMA_ARG_KV_UNIFIED=0`),
-so a request can use at most `BONSAI_CTX / 4` = 18,432 tokens. Larger prompts
-are refused right away with HTTP 400 (`exceed_context_size_error`).
-Concurrent requests (say, command completion and atuin at the same time) are
-batched rather than queued. Each slot keeps its own cached prompt prefix, so
-switching between clients with different system prompts stays fast.
-
-llama-server's default is one unified cache shared by all slots
-(`LLAMA_ARG_KV_UNIFIED=1`). Then a single request can use the whole 72k, but
-it can also push the other slots' cached prompts out of the cache, so their
-next requests reread the whole prompt. To keep the shared pool but still cap
-each request, the fork also has `LLAMA_ARG_KV_UNIFIED_PER_SLOT=<tokens>`. For
-one long-context client, set `LLAMA_ARG_N_PARALLEL=1`.
-
-### Build: `SYCL_DEVICE_ARCH`
-
-`bmg-g21` compiles the GPU kernels ahead of time for Battlemage. This is also
-what enables the fork's XMX kernels for the ternary formats. For other Arc
-GPUs, set the matching architecture. `OMIX_VERSION` and `DNNL_PACKAGE` must
-match the same oneAPI release.
-
-### Things that didn't help
-
-- **Turning off context checkpoints** (`LLAMA_ARG_CTX_CHECKPOINTS=0`). The
-  checkpoints save the model's recurrent state and add ~150 ms to each request.
-  Turning them off loses system-prompt reuse, so each request rereads the whole
-  prompt (~1.35 s).
-- **A larger micro-batch** (`-ub 2048`), and `GGML_SYCL_T2_W8A8_MIN=1024`. Both
-  were slower or less stable in `llama-bench`.
-- **Upstream llama.cpp** (`ghcr.io/ggml-org/llama.cpp:server-intel`). It can't
-  load the `PQ2_0`/`PTQ1_0` files (ggml-org/llama.cpp#29058). With the
-  upstream-format `Q2_0` GGUF it runs, but it is ~3× slower on the B50.
-  `bench/ab-upstream.sh` repeats the comparison.
-
-### Untested: GPU clock floor
-
-The B50 drops to 400 MHz between requests. Raising the minimum clock might cut
-first-token latency, at the cost of idle power:
+To check what the container sees:
 
 ```sh
-echo 2600 | sudo tee /sys/class/drm/card0/device/tile0/gt0/freq0/min_freq
+docker compose exec ollaya ollaya llama-devices   # Vulkan0 should be the B50
+docker compose exec ollaya vulkaninfo --summary
 ```
+
+## Updating Ollaya
+
+The Vulkan backend must come from the same llama.cpp build that Ollaya pins. When Renovate opens a
+PR for a new Ollaya release, take `LLAMA_CPP_BUILD` from `scripts/llama-cpp.sh` at the new Ollaya
+tag, and `VULKAN_SHA256` from that llama.cpp release's `llama-<build>-bin-ubuntu-vulkan-x64.tar.gz`
+asset, and update both in `Dockerfile.ollaya`. Then rebuild and check the device and latency as
+above.
 
 ## Credits
 
-The model, the llama.cpp fork and the launch scripts are by
-[Prism ML](https://huggingface.co/prism-ml); see their model card for the
-model license. This repo only wires them together and records the tuning.
+[Ollaya](https://github.com/ollaya-dev/ollaya) is Apache 2.0.
+[JevK5](https://huggingface.co/alibiserikbay/JevK5-GGUF) is by alibiserikbay, fine-tuned from
+Qwen3.5-4B, under Apache 2.0; see the author's NOTICE in
+[allebee/jevk5](https://github.com/allebee/jevk5), which includes a note on training data written
+by an OpenAI model. [llama.cpp](https://github.com/ggml-org/llama.cpp) is MIT. This repo only wires
+them together.
 
 ## License
 
-This repo's own files are under the [MIT License](LICENSE). The submodules keep
-their own licenses: Prism's llama.cpp fork is MIT, and Bonsai-demo is
-Apache 2.0.
+This repo's own files are under the [MIT License](LICENSE).

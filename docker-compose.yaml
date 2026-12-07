@@ -1,91 +1,51 @@
 ---
 services:
-  model-download:
-    image: hf-cli:latest
-    restart: "no"
+  ollaya:
+    image: ollaya-vulkan:0.18.0
     build:
-      context: ./docker
-      dockerfile_inline: |
-        FROM python:3.15-slim
-        RUN pip install --no-cache-dir "huggingface_hub>=0.34"
-    environment:
-      - HF_HOME=/local-models
-      - HF_TOKEN
-      - HF_REPO=prism-ml/Ternary-Bonsai-2.5-27B-GGUF
-      - BONSAI_GGUF
-      - BONSAI_MMPROJ
-    volumes:
-      - ${MODELS_DIR:-/local-models}:/local-models
-    entrypoint: ["/bin/sh", "-euc"]
-    command:
-      - |
-        # Pin the revision to the snapshot hash in BONSAI_GGUF so the files land
-        # at exactly the paths the server expects.
-        rev=$$(echo "$$BONSAI_GGUF" | sed -n 's#.*/snapshots/\([^/]*\)/.*#\1#p')
-        hf download "$$HF_REPO" \
-          "$$(basename "$$BONSAI_GGUF")" \
-          "$$(basename "$$BONSAI_MMPROJ")" \
-          $${rev:+--revision "$$rev"}
-        for f in "$$BONSAI_GGUF" "$$BONSAI_MMPROJ"; do
-          [ -f "$$f" ] || { echo "missing after download: $$f" >&2; exit 1; }
-        done
-
-  bonsai:
-    image: bonsai-arc:latest
+      context: .
+      dockerfile: Dockerfile.ollaya
     restart: unless-stopped
-    build:
-      # Prism llama.cpp fork source (git submodule).
-      context: ./prism-llama.cpp
-      dockerfile: ../Dockerfile
-      args:
-        OMIX_VERSION: 0.5.0
-        # Arc Pro B50 / B580 = Battlemage G21. Compiles GPU kernels ahead of
-        # time for this device and enables the PTQ1_0/PQ2_0 XMX kernels.
-        SYCL_DEVICE_ARCH: bmg-g21
-        DNNL_PACKAGE: intel-oneapi-dnnl-devel-2026.1
+    # OLLAYA_API_KEY lives here, untracked (see .gitignore). Required: the server binds
+    # 0.0.0.0 in the container, and without a key anyone on the LAN can pull and delete models.
+    env_file:
+      - path: ./ollaya.env
+        required: true
     environment:
-      - BONSAI_HOST=0.0.0.0
-      - BONSAI_NGL=99
-      # Speculative decoding with the model's built-in MTP head (needs a
-      # *-mtp.gguf in BONSAI_GGUF). ~2x decode on short tasks, same output.
-      - BONSAI_SPECULATIVE=1
-      - BONSAI_FAMILY=bonsai25
-      # Tuned for small, low-latency tasks (completion, simple tool calls).
-      # Thinking off by default; clients can still turn it on per request.
-      - LLAMA_ARG_REASONING=off
-      # Model name reported by /v1/models (comma-separate for several).
-      - LLAMA_ARG_ALIAS=ternary-bonsai-2.5-27b
-      # Prometheus metrics at /metrics: token counts and throughput, busy and
-      # deferred requests, MTP draft acceptance.
-      - LLAMA_ARG_ENDPOINT_METRICS=1
-      - BONSAI_CTX=73728
-      # 4 slots, each with a fixed 1/4 of the KV cache (18k tokens). Prompts
-      # past a slot's share are refused, and one big request can't push the
-      # other slots' cached prompts out.
-      - LLAMA_ARG_N_PARALLEL=4
-      - LLAMA_ARG_KV_UNIFIED=0
-      # Everything runs on the GPU; the CPU backend only does tiny ops (token
-      # embedding lookup). Intel OpenMP's idle threads otherwise spin, using
-      # ~15 cores during requests and competing with the GPU-feeding thread.
-      - LLAMA_ARG_THREADS=4
-      - KMP_BLOCKTIME=0
-      - BONSAI_GGUF
-      - BONSAI_MMPROJ
-      # f16 KV cache (the default). ~10-15% faster than q4_0 KV for short
-      # prompts; q4_0 + XMX decode attention (BONSAI_KV4=1 plus
-      # GGML_SYCL_FA_DEC_DPAS=1) only wins on decode past ~16k context.
-      # See bench/README.md.
-      - BONSAI_KV4=0
-      # Repack ternary weights to 2-bit for the TernSYCL kernels.
-      - GGML_SYCL_PTQ1_T2=all
+      # B50 through llama.cpp's Vulkan backend (GGUF models only). If the GPU runner fails to
+      # load, Ollaya falls back to the CPU and logs why.
+      - OLLAYA_DEVICE=vulkan
+      - OLLAYA_KEEP_ALIVE=-1          # keep the model loaded
+      - OLLAYA_MAX_LOADED_MODELS=1
+      - HF_TOKEN
     volumes:
-      - ${MODELS_DIR:-/local-models}:/local-models:ro
-      - ./Bonsai-demo:/workspace:ro
+      - ollaya_data:/home/ollaya/.ollaya
     devices:
       - ${GPU_RENDER:-/dev/dri/renderD128}:${GPU_RENDER:-/dev/dri/renderD128}
       - ${GPU_CARD:-/dev/dri/card0}:${GPU_CARD:-/dev/dri/card0}
+    # Ollaya runs as uid 1000; the device nodes belong to the host's render and video groups.
+    group_add:
+      - ${GPU_RENDER_GID:-109}
+      - ${GPU_VIDEO_GID:-44}
     ports:
-      - "8095:8080"
+      # Ollaya's default port (11434 is Ollama's).
+      - "11435:11435"
+
+  # Pulls (first time) and loads the model at `up`. Ollaya 0.18.0 has no preload setting
+  # (OLLAYA_PRELOAD is only on main), and otherwise loads on the first request.
+  ollaya-warm:
+    image: ollaya-vulkan:0.18.0
+    restart: "no"
+    command: ["run", "${OLLAYA_MODEL:-jevk5}", "warm-up", "--ask", "Is this a warm-up request?", "--keepalive", "-1", "--format", "json"]
+    env_file:
+      - path: ./ollaya.env
+        required: true
+    environment:
+      - OLLAYA_HOST=ollaya:11435
+      - HF_TOKEN
     depends_on:
-      model-download:
-        condition: service_completed_successfully
+      ollaya:
+        condition: service_healthy
+
+volumes:
+  ollaya_data:
