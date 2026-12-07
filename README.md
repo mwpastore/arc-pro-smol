@@ -40,8 +40,9 @@ question, 8.5 s at 7,500 tokens (SYCL: 3.7 s).
 ### Why the fork
 
 Ollaya publishes Linux images for the CPU and for NVIDIA (CUDA) only, and only accepts the one
-llama.cpp build it pins (b11146 for 0.18.0). The fork, in `../ollaya` (branch `llama-v1.1.1`, not
-published), changes three things:
+llama.cpp build it pins (b11146 for 0.18.0). The fork,
+[mwpastore/ollaya](https://github.com/mwpastore/ollaya/tree/llama-v1.1.1) (branch `llama-v1.1.1`,
+a submodule at `./ollaya`), changes three things:
 
 - It moves the pin to llama.cpp's latest stable release, v1.1.1 (build b12977): the new library
   names and the one changed struct (`llama_context_params`).
@@ -49,7 +50,8 @@ published), changes three things:
 - It stages ggml-org's own b12977 SYCL release libraries, pinned by sha256 like every other
   llama.cpp download in Ollaya.
 
-`Dockerfile.ollaya-sycl` then puts the fork's files on `intel/omix:0.5.0-runtime-ubuntu26.04`
+Compose builds the fork's image first (the build-only `ollaya-fork` service), then
+`Dockerfile.ollaya-sycl` puts the fork's files on `intel/omix:0.5.0-runtime-ubuntu26.04`
 (oneAPI 2026.2, Level Zero and Intel's compute runtime), adds oneDNN, and reproduces Ollaya's own
 image setup (user, volume, healthcheck). It sets two llama.cpp switches:
 
@@ -74,7 +76,8 @@ repo's benchmark compares decisions against CUDA instead.
 
 - **GPU:** Intel Arc Pro B50. Other Battlemage cards should work too, but are untested here.
 - **Host:** Linux with a kernel whose `xe` driver supports Battlemage. Tested on Ubuntu with
-  Linux 7.0. No GPU drivers, oneAPI or Vulkan packages are needed on the host; they're in the images.
+  Linux 7.0. No GPU drivers, oneAPI, Vulkan or Rust packages are needed on the host; they're in the
+  images.
 - **Docker** with Compose v2.24 or newer (for `env_file` with `required`).
 - **Disk:** ~4.5 GB for the model (in a Docker volume), plus 6.8 GB for the SYCL image (0.8 GB
   for Vulkan). Building the fork also caches a few GB of Rust build output.
@@ -82,7 +85,7 @@ repo's benchmark compares decisions against CUDA instead.
 ## Quick start
 
 ```sh
-git clone https://github.com/mwpastore/arc-pro-smol.git
+git clone --recurse-submodules https://github.com/mwpastore/arc-pro-smol.git
 cd arc-pro-smol
 
 # Check the B50's device nodes and their groups. With an iGPU or a second GPU it may be
@@ -95,15 +98,11 @@ stat -c '%n %g' /dev/dri/renderD128 /dev/dri/card0
 # reach the port can pull and delete models. Compose won't start without this file.
 (umask 077; printf 'OLLAYA_API_KEY=%s\n' "$(openssl rand -hex 24)" > ollaya.env)
 
-# SYCL only: build the forked Ollaya (Rust, in Docker; a few minutes the first time).
-(cd ../ollaya && git switch llama-v1.1.1 \
-  && docker build -f Dockerfile.fork --build-arg LLAMA_KIND=linux-amd64-sycl \
-       -t ollaya:0.18.0-llama1.1.1-sycl .)
-
-# Build the image and start the server. ollaya-warm then downloads jevk5 (~4.5 GB, from the
-# author's Hugging Face repo) the first time, and loads it.
+# Build the images and start the server: the fork's Rust build takes a few minutes the first
+# time. ollaya-warm then downloads jevk5 (~4.5 GB, from the author's Hugging Face repo) the first
+# time, and loads it.
 docker compose up -d --build
-# Or, for stock Ollaya on Vulkan, skip the fork and run:
+# Or, for stock Ollaya on Vulkan (no fork build), run:
 #   docker compose -f docker-compose.yaml -f docker-compose.vulkan.yaml up -d --build
 docker compose logs ollaya | grep 'loaded model'
 # ... loaded model model=jevk5:latest device=sycl:0 precision=Q8_0 engine=llama threads=4 load_ms=9710
@@ -144,14 +143,15 @@ port beyond your LAN.
 
 | Path | What |
 |---|---|
-| `docker-compose.yaml` | `ollaya` (the server, SYCL) and `ollaya-warm` (one-shot: pulls and loads the model at `up`). |
+| `docker-compose.yaml` | `ollaya` (the server, SYCL), `ollaya-warm` (one-shot: pulls and loads the model at `up`) and `ollaya-fork` (build-only: the fork's image). |
 | `docker-compose.vulkan.yaml` | Override for stock Ollaya on Vulkan instead. |
+| `ollaya/` | Submodule: the Ollaya fork (llama.cpp v1.1.1, `sycl` device), with its `Dockerfile.fork`. |
 | `Dockerfile.ollaya-sycl` | The forked Ollaya on Intel's omix (oneAPI) runtime, with oneDNN. |
 | `Dockerfile.ollaya` | Stock Ollaya on Ubuntu 26.04, plus llama.cpp's Vulkan backend and Mesa's Intel Vulkan driver. |
 | `.env` | The GPU's device nodes and their group IDs. |
 | `ollaya.env` | `OLLAYA_API_KEY`. Not in git; you create it (see Quick start). |
 | `bench/` | `jevk5.py`, a latency benchmark that compares two Ollaya servers, and results for every setup tried on the B50 and for an RTX 4060 Ti. See [bench/README.md](bench/README.md). |
-| `renovate.json` | Renovate config: new Ollaya and omix releases, with what to check before merging. |
+| `renovate.json` | Renovate config: new Ollaya and omix releases and new fork commits, with what to check before merging. |
 
 ## Settings
 
@@ -185,6 +185,9 @@ docker compose exec ollaya ollaya llama-devices
 - **Ollaya:** Renovate opens a PR for each release, which bumps the Vulkan setup; the PR lists
   what to check. For the SYCL setup, rebase the fork's commits onto the new release. Once Ollaya
   pins llama.cpp v1.1.1 or newer, only the `sycl` device and the SYCL library staging remain.
+- **The fork:** push to its `llama-v1.1.1` branch, then `git submodule update --remote ollaya` here
+  and commit the new pointer (or merge Renovate's PR for it). `docker compose up -d --build`
+  rebuilds.
 - **omix:** Renovate opens a PR. ggml-org's SYCL libraries are built against a particular oneAPI,
   so check that they still load (the PR lists how).
 

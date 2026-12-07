@@ -9,6 +9,7 @@ services:
     image: ollaya-vulkan:0.18.0
     build:
       dockerfile: Dockerfile.ollaya
+      additional_contexts: !reset {}   # no fork build
     environment:
       - OLLAYA_DEVICE=vulkan
   ollaya-warm:

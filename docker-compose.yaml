@@ -1,13 +1,14 @@
 ---
 services:
   ollaya:
-    # SYCL: Ollaya from the local fork (llama.cpp v1.1.1, ../ollaya, branch llama-v1.1.1) on Intel's
-    # oneAPI runtime. Build the fork image first; see README. For stock Ollaya on Vulkan instead,
-    # add `-f docker-compose.vulkan.yaml`.
+    # SYCL: Ollaya from the fork in ./ollaya (a submodule: llama.cpp v1.1.1 and a sycl device), on
+    # Intel's oneAPI runtime. For stock Ollaya on Vulkan instead, add `-f docker-compose.vulkan.yaml`.
     image: ollaya-sycl:0.18.0-llama1.1.1
     build:
       context: .
       dockerfile: Dockerfile.ollaya-sycl
+      additional_contexts:
+        ollaya-fork: service:ollaya-fork
     restart: unless-stopped
     # OLLAYA_API_KEY lives here, untracked (see .gitignore). Required: the server binds
     # 0.0.0.0 in the container, and without a key anyone on the LAN can pull and delete models.
@@ -51,6 +52,17 @@ services:
     depends_on:
       ollaya:
         condition: service_healthy
+
+  # Build-only: the fork's own image (Rust build plus ggml-org's b12977 SYCL libraries), which
+  # Dockerfile.ollaya-sycl copies Ollaya's files from. Never started (its profile is never enabled).
+  ollaya-fork:
+    image: ollaya:0.18.0-llama1.1.1-sycl
+    build:
+      context: ./ollaya
+      dockerfile: Dockerfile.fork
+      args:
+        LLAMA_KIND: linux-amd64-sycl
+    profiles: ["build-only"]
 
 volumes:
   ollaya_data:

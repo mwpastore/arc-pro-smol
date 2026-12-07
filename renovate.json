@@ -1,6 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
+  "git-submodules": {
+    "enabled": true
+  },
   "customManagers": [
     {
       "description": "Ollaya release: the base image version in Dockerfile.ollaya and the local Vulkan image tag in docker-compose.vulkan.yaml, updated together",
@@ -36,7 +39,7 @@
       "matchDepNames": ["ghcr.io/ollaya-dev/ollaya"],
       "prBodyNotes": [
         "This bumps the Vulkan setup (docker-compose.vulkan.yaml). Dockerfile.ollaya adds llama.cpp's Vulkan backend from the same build the new Ollaya pins. Before merging: take `LLAMA_CPP_BUILD` from `scripts/llama-cpp.sh` at the new Ollaya tag, and `VULKAN_SHA256` from that llama.cpp release's `llama-<build>-bin-ubuntu-vulkan-x64.tar.gz` asset, and update both in Dockerfile.ollaya. Check Ollaya's Dockerfile `runtime` stage for changes to mirror. Then rebuild with the Vulkan override and check the log shows `device=vulkan:0`.",
-        "The default SYCL setup runs the local fork (../ollaya, branch llama-v1.1.1). If the new release pins a llama.cpp at least as new as v1.1.1, rebase the fork's `sycl` device and `linux-amd64-sycl` commits onto it; it may no longer need the llama.cpp bump."
+        "The default SYCL setup runs the fork in the ./ollaya submodule (mwpastore/ollaya, branch llama-v1.1.1). If the new release pins a llama.cpp at least as new as v1.1.1, rebase the fork's `sycl` device and `linux-amd64-sycl` commits onto it; it may no longer need the llama.cpp bump."
       ]
     },
     {
