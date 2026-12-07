@@ -111,6 +111,7 @@ port beyond your LAN.
 | `Dockerfile.ollaya` | The official Ollaya CPU image plus llama.cpp's Vulkan backend and Mesa's Intel Vulkan driver. |
 | `.env` | The GPU's device nodes and their group IDs. |
 | `ollaya.env` | `OLLAYA_API_KEY`. Not in git; you create it (see Quick start). |
+| `bench/` | `jevk5.py`, a latency benchmark that compares two Ollaya servers, and results for the B50 vs an RTX 4060 Ti. See [bench/README.md](bench/README.md). |
 | `renovate.json` | Renovate config: new Ollaya releases, with a reminder to bump the matching llama.cpp build. |
 
 ## Settings
