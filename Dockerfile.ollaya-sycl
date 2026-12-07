@@ -1,0 +1,56 @@
+# Ollaya with llama.cpp's SYCL backend, for GGUF decision models (jevk5) on the Arc Pro B50.
+#
+# SYCL reads jevk5's prompts 16-51% faster than Vulkan on the B50 (llama-bench, b12977: pp512 2,136
+# vs 1,547 tok/s; pp4096 2,132 vs 1,414). It needs a newer llama.cpp than Ollaya 0.18.0 pins and a
+# oneAPI runtime, so this image takes Ollaya's files from the local fork (ollaya:0.18.0-llama1.1.1-sycl,
+# built with Dockerfile.fork and LLAMA_KIND=linux-amd64-sycl: ggml-org's b12977 SYCL fp16 release
+# libraries in place of the CPU ones) and puts them on Intel's omix runtime image (oneAPI 2026.2,
+# Level Zero, the compute runtime and oneMKL), plus oneDNN, which the SYCL backend also links.
+#
+# The release libraries link the SYCL backend into libllama rather than loading it, so this image
+# runs GGUF models on SYCL (OLLAYA_DEVICE=sycl) or the CPU, not Vulkan.
+#
+# Ollaya's runtime stage (user, env, volume, healthcheck) is reproduced below, as in
+# Dockerfile.ollaya.
+
+ARG OLLAYA_IMAGE=ollaya:0.18.0-llama1.1.1-sycl
+ARG OMIX_VERSION=0.5.0
+
+FROM ${OLLAYA_IMAGE} AS ollaya
+
+FROM intel/omix:${OMIX_VERSION}-runtime-ubuntu26.04
+# oneDNN, from the Intel repository omix configures (the same 2026.1 that ggml-org's
+# llama.cpp:full-intel image ships).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends intel-oneapi-runtime-dnnl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+# Ubuntu's images ship a `ubuntu` user at UID 1000, the UID Ollaya runs as (and owns its volume).
+RUN userdel --remove ubuntu \
+    && groupadd --gid 1000 ollaya \
+    && useradd --uid 1000 --gid ollaya --home-dir /home/ollaya --create-home \
+        --shell /usr/sbin/nologin ollaya \
+    && mkdir -p /home/ollaya/.ollaya/models \
+    && chown -R ollaya:ollaya /home/ollaya/.ollaya
+COPY --from=ollaya /usr/bin/ollaya /usr/bin/ollaya
+COPY --from=ollaya /usr/lib/ollaya/ /usr/lib/ollaya/
+COPY --from=ollaya /usr/share/doc/ollaya/ /usr/share/doc/ollaya/
+COPY --from=ollaya /usr/local/bin/ollaya-healthcheck /usr/local/bin/ollaya-healthcheck
+# KMP_BLOCKTIME=0: Intel OpenMP's idle workers otherwise spin, using ~10 cores while the GPU does
+# the work (llama-bench, same speed either way).
+# GGML_SYCL_ENABLE_DNN=0: keep matrix multiplies off oneDNN/oneMKL, whose results vary between runs.
+# With it on, the same short request returned probabilities spread over ~0.0015 (14 distinct values
+# in 30 runs); with it off, identical every time, for ~1-2% more latency.
+ENV HOME=/home/ollaya \
+    OLLAYA_HOST=0.0.0.0:11435 \
+    OLLAYA_MODELS=/home/ollaya/.ollaya/models \
+    KMP_BLOCKTIME=0 \
+    GGML_SYCL_ENABLE_DNN=0
+EXPOSE 11435
+VOLUME ["/home/ollaya/.ollaya"]
+WORKDIR /home/ollaya
+USER 1000:1000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["/usr/local/bin/ollaya-healthcheck"]
+# setvars.sh puts oneAPI's libraries on the library path, for the server and the runners it starts.
+ENTRYPOINT ["/bin/bash", "-c", "source /opt/intel/oneapi/setvars.sh --force >/dev/null && exec /usr/bin/ollaya \"$@\"", "--"]
+CMD ["serve"]

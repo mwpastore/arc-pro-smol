@@ -4,15 +4,28 @@
 # The runner itself is platform-neutral: at start it loads every ggml backend in its llama.cpp
 # directory (ggml_backend_load_all_from_path), and with OLLAYA_DEVICE=vulkan picks Vulkan0. So
 # this image adds the one missing library, libggml-vulkan.so, taken from the Linux Vulkan archive
-# of the same llama.cpp build Ollaya pins (b11146), next to the CPU libraries it already has.
-# Ollaya's own cuda12 image mixes archives of one build the same way.
+# of the same llama.cpp build Ollaya pins, next to the CPU libraries it already has. Ollaya's own
+# cuda12 image mixes archives of one build the same way.
+#
+# The base is Ubuntu 26.04 rather than Ollaya's Debian trixie, for its Mesa (26.2): the Intel
+# Vulkan driver in trixie (Mesa 25.0) runs jevk5's prompt processing on the B50 at less than half
+# the speed (llama-bench pp512, same llama.cpp binary: 681 vs 1,547 tok/s). Ollaya's files are
+# copied from its official image and its runtime stage is reproduced below; its binary needs only
+# glibc (2.41 at build, 2.43 here) and libstdc++.
 #
 # Bumping OLLAYA_VERSION: take LLAMA_CPP_BUILD from that tag's scripts/llama-cpp.sh, and
-# VULKAN_SHA256 from the GitHub release (asset llama-<build>-bin-ubuntu-vulkan-x64.tar.gz).
+# VULKAN_SHA256 from the GitHub release (asset llama-<build>-bin-ubuntu-vulkan-x64.tar.gz). Check
+# Ollaya's Dockerfile `runtime` stage for changes to mirror (user, env, volume, healthcheck).
+#
+# OLLAYA_IMAGE swaps the source of Ollaya's files for a locally built one, e.g. a fork pinned to
+# another llama.cpp build; LLAMA_CPP_BUILD and VULKAN_SHA256 must then match that build.
 
 ARG OLLAYA_VERSION=0.18.0
+ARG OLLAYA_IMAGE=ghcr.io/ollaya-dev/ollaya:${OLLAYA_VERSION}
 
-FROM debian:trixie-slim AS vulkan-lib
+FROM ${OLLAYA_IMAGE} AS ollaya
+
+FROM ubuntu:26.04 AS vulkan-lib
 ARG LLAMA_CPP_BUILD=b11146
 ARG VULKAN_SHA256=d3ce40fce7403cc93bcf5718fc46c6efb61ed9709f8e5d9f10c86bf0e30e8fb3
 ADD --checksum=sha256:${VULKAN_SHA256} \
@@ -24,12 +37,34 @@ RUN mkdir /tmp/x /out \
     && [ -n "$f" ] \
     && cp -L "$f" /out/libggml-vulkan.so
 
-FROM ghcr.io/ollaya-dev/ollaya:${OLLAYA_VERSION}
-USER root
-# libvulkan1: the Vulkan loader. mesa-vulkan-drivers: ANV, Mesa's Intel Vulkan driver
-# (Battlemage / Xe2 included). vulkan-tools: vulkaninfo, to check the device from the container.
+FROM ubuntu:26.04
+# libgomp1, libstdc++6: what Ollaya and llama.cpp's CPU libraries link. ca-certificates: model
+# pulls over HTTPS. libvulkan1: the Vulkan loader. mesa-vulkan-drivers: ANV, Mesa's Intel Vulkan
+# driver (Battlemage / Xe2 included). vulkan-tools: vulkaninfo, to check the device.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers vulkan-tools \
+    && apt-get install -y --no-install-recommends libgomp1 libstdc++6 ca-certificates \
+        libvulkan1 mesa-vulkan-drivers vulkan-tools \
     && rm -rf /var/lib/apt/lists/*
+# Ubuntu's images ship a `ubuntu` user at UID 1000, the UID Ollaya runs as (and owns its volume).
+RUN userdel --remove ubuntu \
+    && groupadd --gid 1000 ollaya \
+    && useradd --uid 1000 --gid ollaya --home-dir /home/ollaya --create-home \
+        --shell /usr/sbin/nologin ollaya \
+    && mkdir -p /home/ollaya/.ollaya/models \
+    && chown -R ollaya:ollaya /home/ollaya/.ollaya
+COPY --from=ollaya /usr/bin/ollaya /usr/bin/ollaya
+COPY --from=ollaya /usr/lib/ollaya/ /usr/lib/ollaya/
+COPY --from=ollaya /usr/share/doc/ollaya/ /usr/share/doc/ollaya/
+COPY --from=ollaya /usr/local/bin/ollaya-healthcheck /usr/local/bin/ollaya-healthcheck
 COPY --from=vulkan-lib /out/libggml-vulkan.so /usr/lib/ollaya/llama/libggml-vulkan.so
+ENV HOME=/home/ollaya \
+    OLLAYA_HOST=0.0.0.0:11435 \
+    OLLAYA_MODELS=/home/ollaya/.ollaya/models
+EXPOSE 11435
+VOLUME ["/home/ollaya/.ollaya"]
+WORKDIR /home/ollaya
 USER 1000:1000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["/usr/local/bin/ollaya-healthcheck"]
+ENTRYPOINT ["/usr/bin/ollaya"]
+CMD ["serve"]

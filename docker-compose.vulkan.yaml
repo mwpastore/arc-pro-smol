@@ -1,0 +1,15 @@
+---
+# Stock Ollaya 0.18.0 on llama.cpp's Vulkan backend (Ubuntu 26.04's Mesa), instead of the fork on
+# SYCL. Slower (167 vs 141 ms for a short request, 8.5 vs 3.7 s at 7.5k tokens) but needs no fork
+# and a 0.8 GB image instead of 6.8 GB.
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.vulkan.yaml up -d --build
+services:
+  ollaya:
+    image: ollaya-vulkan:0.18.0
+    build:
+      dockerfile: Dockerfile.ollaya
+    environment:
+      - OLLAYA_DEVICE=vulkan
+  ollaya-warm:
+    image: ollaya-vulkan:0.18.0

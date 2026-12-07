@@ -1,10 +1,13 @@
 ---
 services:
   ollaya:
-    image: ollaya-vulkan:0.18.0
+    # SYCL: Ollaya from the local fork (llama.cpp v1.1.1, ../ollaya, branch llama-v1.1.1) on Intel's
+    # oneAPI runtime. Build the fork image first; see README. For stock Ollaya on Vulkan instead,
+    # add `-f docker-compose.vulkan.yaml`.
+    image: ollaya-sycl:0.18.0-llama1.1.1
     build:
       context: .
-      dockerfile: Dockerfile.ollaya
+      dockerfile: Dockerfile.ollaya-sycl
     restart: unless-stopped
     # OLLAYA_API_KEY lives here, untracked (see .gitignore). Required: the server binds
     # 0.0.0.0 in the container, and without a key anyone on the LAN can pull and delete models.
@@ -12,9 +15,11 @@ services:
       - path: ./ollaya.env
         required: true
     environment:
-      # B50 through llama.cpp's Vulkan backend (GGUF models only). If the GPU runner fails to
-      # load, Ollaya falls back to the CPU and logs why.
-      - OLLAYA_DEVICE=vulkan
+      # B50 through llama.cpp's SYCL backend (GGUF models only).
+      - OLLAYA_DEVICE=sycl
+      # The CPU backend only does small ops (token embedding lookup); more threads just compete
+      # with the thread feeding the GPU.
+      - OLLAYA_THREADS=4
       - OLLAYA_KEEP_ALIVE=-1          # keep the model loaded
       - OLLAYA_MAX_LOADED_MODELS=1
       - HF_TOKEN
@@ -34,7 +39,7 @@ services:
   # Pulls (first time) and loads the model at `up`. Ollaya 0.18.0 has no preload setting
   # (OLLAYA_PRELOAD is only on main), and otherwise loads on the first request.
   ollaya-warm:
-    image: ollaya-vulkan:0.18.0
+    image: ollaya-sycl:0.18.0-llama1.1.1
     restart: "no"
     command: ["run", "${OLLAYA_MODEL:-jevk5}", "warm-up", "--ask", "Is this a warm-up request?", "--keepalive", "-1", "--format", "json"]
     env_file:

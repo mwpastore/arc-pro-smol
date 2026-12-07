@@ -1,0 +1,493 @@
+{
+ "label": "iapetus-b50-vulkan-stock-mesa26",
+ "when": "2026-12-07T02:54:28+00:00",
+ "host": {
+  "hostname": "iapetus",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43"
+ },
+ "server": {
+  "/api/version": {
+   "version": "0.18.0"
+  },
+  "/api/ps": {
+   "models": [
+    {
+     "name": "jevk5:latest",
+     "model": "jevk5:latest",
+     "size": 4482415035,
+     "digest": "58b5d6516410070d5f165d77357ed7bfefe5ffedde63e6ae75ab5101d4fe0221",
+     "details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "jevk5",
+      "families": [
+       "jevk5"
+      ],
+      "parameter_size": "4B",
+      "quantization_level": "Q8_0"
+     },
+     "expires_at": null,
+     "size_vram": 4482415035,
+     "context_length": 16384,
+     "device": "vulkan:0"
+    }
+   ]
+  },
+  "device": "vulkan:0",
+  "size_vram_gib": 4.17,
+  "context_length": 16384,
+  "digest": "58b5d6516410070d5f165d77357ed7bfefe5ffedde63e6ae75ab5101d4fe0221"
+ },
+ "model": "jevk5",
+ "settings": {
+  "runs": 20,
+  "warmup": 3,
+  "concurrency": [
+   1,
+   2,
+   4
+  ]
+ },
+ "cases": {
+  "q1-short": {
+   "questions": 1,
+   "input_tokens": 172,
+   "ms": {
+    "n": 20,
+    "min": 183.9,
+    "p50": 184.8,
+    "p90": 185.5,
+    "max": 185.7,
+    "mean": 184.9
+   },
+   "samples_ms": [
+    184.6,
+    184.8,
+    183.9,
+    184.7,
+    184.6,
+    184.7,
+    184.6,
+    185.3,
+    184.8,
+    184.0,
+    184.5,
+    185.5,
+    185.1,
+    185.4,
+    184.8,
+    185.0,
+    185.5,
+    185.2,
+    184.8,
+    185.7
+   ],
+   "answers": {
+    "billing": {
+     "type": "noul",
+     "noul": 0.7099
+    }
+   },
+   "answers_stable": true
+  },
+  "q3-short": {
+   "questions": 3,
+   "input_tokens": 595,
+   "ms": {
+    "n": 20,
+    "min": 591.8,
+    "p50": 593.5,
+    "p90": 593.9,
+    "max": 594.1,
+    "mean": 593.2
+   },
+   "samples_ms": [
+    593.1,
+    593.9,
+    593.7,
+    592.3,
+    592.8,
+    591.8,
+    593.8,
+    593.5,
+    592.9,
+    591.8,
+    592.0,
+    593.8,
+    594.1,
+    593.1,
+    593.6,
+    593.8,
+    593.7,
+    593.9,
+    592.4,
+    593.7
+   ],
+   "answers": {
+    "intent": {
+     "type": "choice",
+     "choice": "invoice",
+     "confidence": 0.5348,
+     "probabilities": {
+      "invoice": 0.6279,
+      "refund": 0.0183,
+      "delivery": 0.3433,
+      "cancel": 0.0031,
+      "other": 0.0074
+     }
+    },
+    "billing": {
+     "type": "noul",
+     "noul": 0.7099
+    },
+    "urgency": {
+     "type": "score",
+     "score": 1.651,
+     "confidence": 0.267,
+     "legend": {
+      "0": "Not urgent",
+      "1": "Within a week",
+      "2": "Within a day or two",
+      "3": "Immediately"
+     },
+     "probabilities": {
+      "0": 0.021,
+      "1": 0.4503,
+      "2": 0.3853,
+      "3": 0.1434
+     }
+    }
+   },
+   "answers_stable": true
+  },
+  "q5-short": {
+   "questions": 5,
+   "input_tokens": 1048,
+   "ms": {
+    "n": 20,
+    "min": 1072.7,
+    "p50": 1074.8,
+    "p90": 1077.5,
+    "max": 1078.9,
+    "mean": 1075.2
+   },
+   "samples_ms": [
+    1073.1,
+    1074.1,
+    1072.9,
+    1075.7,
+    1072.7,
+    1073.4,
+    1072.9,
+    1073.3,
+    1075.0,
+    1074.5,
+    1074.8,
+    1074.2,
+    1074.8,
+    1075.9,
+    1077.5,
+    1077.3,
+    1077.5,
+    1076.5,
+    1077.9,
+    1078.9
+   ],
+   "answers": {
+    "intent": {
+     "type": "choice",
+     "choice": "invoice",
+     "confidence": 0.5348,
+     "probabilities": {
+      "invoice": 0.6279,
+      "refund": 0.0183,
+      "delivery": 0.3433,
+      "cancel": 0.0031,
+      "other": 0.0074
+     }
+    },
+    "billing": {
+     "type": "noul",
+     "noul": 0.7099
+    },
+    "urgency": {
+     "type": "score",
+     "score": 1.651,
+     "confidence": 0.267,
+     "legend": {
+      "0": "Not urgent",
+      "1": "Within a week",
+      "2": "Within a day or two",
+      "3": "Immediately"
+     },
+     "probabilities": {
+      "0": 0.021,
+      "1": 0.4503,
+      "2": 0.3853,
+      "3": 0.1434
+     }
+    },
+    "sentiment": {
+     "type": "choice",
+     "choice": "neutral",
+     "confidence": 0.5649,
+     "probabilities": {
+      "positive": 0.014,
+      "neutral": 0.7099,
+      "negative": 0.276
+     }
+    },
+    "department": {
+     "type": "choice",
+     "choice": "logistics",
+     "confidence": 0.7114,
+     "probabilities": {
+      "billing": 0.2143,
+      "logistics": 0.7475,
+      "returns": 0.0108,
+      "technical": 0.0029,
+      "sales": 0.0023,
+      "retention": 0.0004,
+      "legal": 0.0005,
+      "general": 0.0212
+     }
+    }
+   },
+   "answers_stable": true
+  },
+  "q1-2k": {
+   "questions": 1,
+   "input_tokens": 2023,
+   "ms": {
+    "n": 20,
+    "min": 1687.7,
+    "p50": 1689.8,
+    "p90": 1692.5,
+    "max": 1693.7,
+    "mean": 1690.2
+   },
+   "samples_ms": [
+    1688.5,
+    1688.9,
+    1689.3,
+    1689.0,
+    1687.7,
+    1688.2,
+    1688.9,
+    1690.0,
+    1689.7,
+    1691.0,
+    1689.5,
+    1689.0,
+    1690.6,
+    1692.8,
+    1690.6,
+    1692.4,
+    1693.7,
+    1692.1,
+    1692.2,
+    1690.4
+   ],
+   "answers": {
+    "billing": {
+     "type": "noul",
+     "noul": 0.4113
+    }
+   },
+   "answers_stable": true
+  },
+  "q1-4k": {
+   "questions": 1,
+   "input_tokens": 3873,
+   "ms": {
+    "n": 20,
+    "min": 3748.9,
+    "p50": 3755.4,
+    "p90": 3758.1,
+    "max": 3760.7,
+    "mean": 3755.4
+   },
+   "samples_ms": [
+    3753.7,
+    3758.0,
+    3757.7,
+    3757.5,
+    3756.8,
+    3760.7,
+    3758.6,
+    3752.8,
+    3757.1,
+    3754.4,
+    3755.7,
+    3752.9,
+    3754.9,
+    3755.7,
+    3748.9,
+    3754.1,
+    3751.2,
+    3758.0,
+    3754.5,
+    3755.2
+   ],
+   "answers": {
+    "billing": {
+     "type": "noul",
+     "noul": 0.5136
+    }
+   },
+   "answers_stable": true
+  },
+  "q3-2k": {
+   "questions": 3,
+   "input_tokens": 6148,
+   "ms": {
+    "n": 20,
+    "min": 5287.4,
+    "p50": 5291.4,
+    "p90": 5294.1,
+    "max": 5294.5,
+    "mean": 5291.7
+   },
+   "samples_ms": [
+    5293.9,
+    5294.1,
+    5287.4,
+    5292.4,
+    5293.1,
+    5294.5,
+    5288.8,
+    5291.3,
+    5290.3,
+    5292.2,
+    5294.0,
+    5290.3,
+    5292.7,
+    5291.1,
+    5290.6,
+    5290.0,
+    5291.0,
+    5291.3,
+    5291.6,
+    5294.4
+   ],
+   "answers": {
+    "intent": {
+     "type": "choice",
+     "choice": "invoice",
+     "confidence": 0.5217,
+     "probabilities": {
+      "invoice": 0.6173,
+      "refund": 0.0038,
+      "delivery": 0.3722,
+      "cancel": 0.0025,
+      "other": 0.0042
+     }
+    },
+    "billing": {
+     "type": "noul",
+     "noul": 0.4113
+    },
+    "urgency": {
+     "type": "score",
+     "score": 1.8333,
+     "confidence": 0.2582,
+     "legend": {
+      "0": "Not urgent",
+      "1": "Within a week",
+      "2": "Within a day or two",
+      "3": "Immediately"
+     },
+     "probabilities": {
+      "0": 0.0254,
+      "1": 0.3234,
+      "2": 0.4436,
+      "3": 0.2076
+     }
+    }
+   },
+   "answers_stable": true
+  },
+  "q1-8k": {
+   "questions": 1,
+   "input_tokens": 7573,
+   "ms": {
+    "n": 20,
+    "min": 8991.3,
+    "p50": 8998.5,
+    "p90": 9002.6,
+    "max": 9013.2,
+    "mean": 8998.7
+   },
+   "samples_ms": [
+    8998.7,
+    8998.4,
+    9013.2,
+    9001.5,
+    8999.3,
+    9000.3,
+    9004.9,
+    8998.6,
+    9002.3,
+    8995.1,
+    8995.6,
+    9001.6,
+    8998.2,
+    8994.6,
+    8991.9,
+    8991.3,
+    8995.1,
+    8994.7,
+    9001.5,
+    8996.9
+   ],
+   "answers": {
+    "billing": {
+     "type": "noul",
+     "noul": 0.5127
+    }
+   },
+   "answers_stable": true
+  }
+ },
+ "concurrency": {
+  "case": "q1-short",
+  "clients": {
+   "1": {
+    "requests": 20,
+    "ms": {
+     "n": 20,
+     "min": 188.1,
+     "p50": 189.2,
+     "p90": 189.7,
+     "max": 191.3,
+     "mean": 189.2
+    },
+    "req_per_s": 5.28
+   },
+   "2": {
+    "requests": 20,
+    "ms": {
+     "n": 20,
+     "min": 189.5,
+     "p50": 377.0,
+     "p90": 377.7,
+     "max": 377.8,
+     "mean": 367.6
+    },
+    "req_per_s": 5.3
+   },
+   "4": {
+    "requests": 20,
+    "ms": {
+     "n": 20,
+     "min": 189.6,
+     "p50": 753.7,
+     "p90": 754.7,
+     "max": 755.2,
+     "mean": 697.6
+    },
+    "req_per_s": 5.3
+   }
+  }
+ }
+}
