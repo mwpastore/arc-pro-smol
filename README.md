@@ -103,6 +103,8 @@ stat -c '%n %g' /dev/dri/renderD128 /dev/dri/card0
 (umask 077; k="$(openssl rand -hex 24)"; printf 'LLAMA_API_KEY=%s\n' "$k" > embeddings.env; printf 'LLAMA_API_KEY=%s\n' "$k" > reranker.env)
 # And one for the vision/extraction server (Qwen3-VL).
 (umask 077; printf 'LLAMA_API_KEY=%s\n' "$(openssl rand -hex 24)" > vision.env)
+# And one for the extraction adapter's own key.
+(umask 077; printf 'EXTRACT_API_KEY=%s\n' "$(openssl rand -hex 24)" > extract.env)
 
 # Build the images and start the server (and the embeddings server): the fork's Rust build takes a few minutes the first
 # time. ollaya-warm then downloads jevk5 (~4.5 GB, from the author's Hugging Face repo) the first
@@ -207,6 +209,29 @@ curl -s localhost:11438/v1/models | jq -r '.data[].id'
 The direct ports (11436, 11437) stay as they are; the front is purely additive. `/v1/models`
 through the front is a static list (see `nginx.conf`) — update it if you swap a model.
 
+### Document extraction for Open WebUI
+
+The `extract` service (port 11440, `extract.py`) implements Open WebUI's
+[External Document Extraction](https://docs.openwebui.com/features/chat-conversations/rag/document-extraction/external)
+contract: `PUT /process` with raw file bytes in, `{page_content, metadata}` (or a list) out. It
+sends images to the vision service for OCR, and rasterizes PDFs (`pdftoppm`, 150 dpi) one page at
+a time, returning one retrievable Document per page. In Open WebUI (on any box that can reach
+port 11440): Settings → Documents → Content Extraction Engine = **External**, Document Loader URL
+`http://<this-host>:11440`, API key from `extract.env`. Supported uploads: images and PDFs
+(other types get 415; Open WebUI's built-in loaders handle those if you route them elsewhere).
+
+```sh
+. ./extract.env
+curl -s -X PUT http://localhost:11440/process \
+  -H "Authorization: Bearer $EXTRACT_API_KEY" \
+  -H 'Content-Type: image/jpeg' -H 'X-Filename: receipt.jpg' \
+  --data-binary @receipt.jpg | jq -r .page_content
+```
+
+Extraction speed is bounded by the vision service: ~2–3 minutes per image or PDF page at Q8_0 on
+the B50, so a 14-page paper takes ~12 minutes; receipts (less text) are quicker. `temperature: 0`
+keeps results repeatable.
+
 ### Vision and extraction: Qwen3-VL
 
 The `vision` service (port 11439) runs [Qwen3-VL-4B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF)
@@ -245,6 +270,8 @@ and the reranker loaded, the four models use ~13 of the B50's 16 GiB.
 | `embeddings.env` | `LLAMA_API_KEY` for the embeddings server. Not in git; you create it (see Quick start). Same value as `reranker.env`. |
 | `reranker.env` | `LLAMA_API_KEY` for the reranking server. Not in git; you create it (see Quick start). Same value as `embeddings.env`. |
 | `vision.env` | `LLAMA_API_KEY` for the vision server. Not in git; you create it (see Quick start). |
+| `extract.env` | `EXTRACT_API_KEY` for the extraction adapter. Not in git; you create it (see Quick start). |
+| `extract.py`, `Dockerfile.extract` | The Open WebUI external document-extraction adapter (images + PDFs → the vision service). |
 | `nginx.conf` | The `retrieval-front` routes: `/v1/embeddings` → embeddings, `/v1/rerank` → reranker, static `/v1/models`. |
 | `bench/` | `jevk5.py`, a latency benchmark that compares two Ollaya servers, and results for every setup tried on the B50 and for an RTX 4060 Ti. See [bench/README.md](bench/README.md). |
 | `renovate.json` | Renovate config: new Ollaya and omix releases, new fork commits, and the pinned llama.cpp server image, with what to check before merging. |

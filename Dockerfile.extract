@@ -1,0 +1,14 @@
+# Open WebUI "External Document Extraction" adapter: see extract.py. CPU-only;
+# the GPU work happens in the `vision` service it calls.
+FROM python:3.13-slim
+
+# poppler-utils: pdftoppm rasterizes PDF pages for the VLM.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir fastapi uvicorn httpx
+
+WORKDIR /app
+COPY extract.py /app/extract.py
+EXPOSE 8080
+CMD ["uvicorn", "extract:app", "--host", "0.0.0.0", "--port", "8080"]
