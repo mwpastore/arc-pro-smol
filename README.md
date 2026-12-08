@@ -97,8 +97,10 @@ stat -c '%n %g' /dev/dri/renderD128 /dev/dri/card0
 # Create an API key. Ollaya binds 0.0.0.0 in the container, and without a key anyone who can
 # reach the port can pull and delete models. Compose won't start without this file.
 (umask 077; printf 'OLLAYA_API_KEY=%s\n' "$(openssl rand -hex 24)" > ollaya.env)
+# Same for the embeddings server (see "Embeddings next to Ollaya" below).
+(umask 077; printf 'LLAMA_API_KEY=%s\n' "$(openssl rand -hex 24)" > embeddings.env)
 
-# Build the images and start the server: the fork's Rust build takes a few minutes the first
+# Build the images and start the server (and the embeddings server): the fork's Rust build takes a few minutes the first
 # time. ollaya-warm then downloads jevk5 (~4.5 GB, from the author's Hugging Face repo) the first
 # time, and loads it.
 docker compose up -d --build
@@ -139,19 +141,45 @@ Point System One clients at `http://<host>:11435` with model `jevk5` and the key
 Ollaya's default port. Requests without the key get HTTP 401. There's no TLS, so don't expose the
 port beyond your LAN.
 
+## Embeddings next to Ollaya
+
+Ollaya serves decision models only and 404s `/api/embed`, so the `embeddings` service runs
+llama.cpp's own server beside it: ggml-org's Intel (SYCL) release image, pinned to llama.cpp
+v1.1.1 (the same release the Ollaya fork uses),
+on the same B50. It serves
+[Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF) (Q8_0, ~0.6 GB,
+downloaded from Hugging Face on first start into the `embeddings_cache` volume) as the
+OpenAI-compatible `/v1/embeddings` on port 11436:
+
+```sh
+. ./embeddings.env
+curl -s localhost:11436/v1/embeddings \
+  -H "Authorization: Bearer $LLAMA_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"input": ["The quick brown fox", "Hello world"]}' | jq '.data[0].embedding | length'
+# 1024
+```
+
+Vectors are 1024-dimensional and normalized; the model truncates (Matryoshka) down to 32
+dimensions and supports a 32,768-token context, though the service runs `--ctx-size 8192`. As with
+Ollaya, requests without the key from `embeddings.env` get HTTP 401. To serve a different model,
+change the `--hf-repo` argument; models whose metadata doesn't name a pooling type need `--pooling`
+as well (Qwen3-Embedding is mean-pooled, and the flag is already set).
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `docker-compose.yaml` | `ollaya` (the server, SYCL), `ollaya-warm` (one-shot: pulls and loads the model at `up`) and `ollaya-fork` (build-only: the fork's image). |
+| `docker-compose.yaml` | `ollaya` (the server, SYCL), `ollaya-warm` (one-shot: pulls and loads the model at `up`), `embeddings` (llama.cpp's server with Qwen3-Embedding, SYCL) and `ollaya-fork` (build-only: the fork's image). |
 | `docker-compose.vulkan.yaml` | Override for stock Ollaya on Vulkan instead. |
 | `ollaya/` | Submodule: the Ollaya fork (llama.cpp v1.1.1, `sycl` device), with its `Dockerfile.fork`. |
 | `Dockerfile.ollaya-sycl` | The forked Ollaya on Intel's omix (oneAPI) runtime, with oneDNN. |
 | `Dockerfile.ollaya` | Stock Ollaya on Ubuntu 26.04, plus llama.cpp's Vulkan backend and Mesa's Intel Vulkan driver. |
 | `.env` | The GPU's device nodes and their group IDs. |
 | `ollaya.env` | `OLLAYA_API_KEY`. Not in git; you create it (see Quick start). |
+| `embeddings.env` | `LLAMA_API_KEY` for the embeddings server. Not in git; you create it (see Quick start). |
 | `bench/` | `jevk5.py`, a latency benchmark that compares two Ollaya servers, and results for every setup tried on the B50 and for an RTX 4060 Ti. See [bench/README.md](bench/README.md). |
-| `renovate.json` | Renovate config: new Ollaya and omix releases and new fork commits, with what to check before merging. |
+| `renovate.json` | Renovate config: new Ollaya and omix releases, new fork commits, and the pinned llama.cpp server image, with what to check before merging. |
 
 ## Settings
 

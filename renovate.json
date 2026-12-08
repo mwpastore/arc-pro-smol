@@ -26,6 +26,18 @@
       "datasourceTemplate": "docker",
       "versioningTemplate": "semver",
       "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)-runtime-ubuntu26\\.04$"
+    },
+    {
+      "description": "Embeddings server: ggml-org's llama.cpp Intel (SYCL) server image, pinned by release tag (server-intel-vX.Y.Z)",
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker-compose\\.yaml$/"],
+      "matchStrings": [
+        "image: ghcr\\.io/ggml-org/llama\\.cpp:server-intel-v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "ghcr.io/ggml-org/llama.cpp",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^server-intel-v(?<version>\\d+\\.\\d+\\.\\d+)$"
     }
   ],
   "packageRules": [
@@ -34,6 +46,18 @@
       "matchManagers": ["dockerfile"],
       "matchDepNames": ["ghcr.io/ollaya-dev/ollaya", "intel/omix", "ollaya"],
       "enabled": false
+    },
+    {
+      "description": "The built-in docker-compose manager can't version tags like server-intel-v1.1.1; the custom manager above does",
+      "matchManagers": ["docker-compose"],
+      "matchDepNames": ["ghcr.io/ggml-org/llama.cpp"],
+      "enabled": false
+    },
+    {
+      "matchDepNames": ["ghcr.io/ggml-org/llama.cpp"],
+      "prBodyNotes": [
+        "This bumps the embeddings server (the `embeddings` service in docker-compose.yaml). Before merging: `docker compose up -d embeddings`, check the log shows `using device SYCL0` and that /v1/embeddings still returns 1024-dimensional vectors. The image ships its own oneAPI runtime; nothing else in this repo links against it. If the new release changes the tag scheme (the registry also publishes server-intel-bNNNNN build tags), update the regex in customManagers."
+      ]
     },
     {
       "matchDepNames": ["ghcr.io/ollaya-dev/ollaya"],

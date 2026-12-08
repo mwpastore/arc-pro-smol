@@ -57,6 +57,56 @@ services:
       ollaya:
         condition: service_healthy
 
+  # Embeddings, next to Ollaya: llama.cpp's own server (ggml-org's Intel/SYCL release image),
+  # since Ollaya serves decision models only and 404s /api/embed. Serves the OpenAI-compatible
+  # /v1/embeddings. Pinned to llama.cpp v1.1.1, the same release the Ollaya fork uses;
+  # Renovate bumps it (renovate.json).
+  embeddings:
+    image: ghcr.io/ggml-org/llama.cpp:server-intel-v1.1.1
+    restart: unless-stopped
+    # The model downloads from Hugging Face on first start (~0.6 GB) into the named volume below.
+    # Q8_0 of the official Qwen3-Embedding-0.6B GGUF: 1024 dimensions (MRL-truncatable down to 32),
+    # 32,768-token context, top of its size class on MTEB retrieval.
+    command:
+      - --hf-repo
+      - Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0
+      - --embeddings
+      - --host
+      - 0.0.0.0
+      # The GGUF's metadata doesn't name a pooling type and the server would default to "none",
+      # which /v1/embeddings rejects; Qwen3-Embedding is mean-pooled.
+      - --pooling
+      - mean
+      - --ctx-size
+      - "8192" # ~0.9 GiB of KV cache; the model supports 32,768 if chunks ever need it
+    # LLAMA_API_KEY (untracked, like ollaya.env): llama-server reads it from the environment.
+    # Without it anyone on the LAN could run queries.
+    env_file:
+      - path: ./embeddings.env
+        required: true
+    environment:
+      # Same as the Ollaya SYCL image: stop Intel OpenMP's idle workers spinning, and keep
+      # matrix multiplies off oneDNN/oneMKL so embeddings repeat exactly from run to run.
+      - KMP_BLOCKTIME=0
+      - GGML_SYCL_ENABLE_DNN=0
+    volumes:
+      - embeddings_cache:/root/.cache/llama.cpp
+    devices:
+      - ${GPU_RENDER:-/dev/dri/renderD128}:${GPU_RENDER:-/dev/dri/renderD128}
+      - ${GPU_CARD:-/dev/dri/card0}:${GPU_CARD:-/dev/dri/card0}
+    ports:
+      # Next to Ollaya's 11435.
+      - "11436:8080"
+    # The image's own healthcheck curls /health without the API key; send it too. The variable
+    # expands inside the container (env_file), not at compose parse time.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -H \"Authorization: Bearer $$LLAMA_API_KEY\" http://localhost:8080/health || exit 1"]
+      # The first start downloads the model, which the default start-period would cut short.
+      start_period: 5m
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   # Build-only: the fork's own image (Rust build plus ggml-org's b12977 SYCL libraries), which
   # Dockerfile.ollaya-sycl copies Ollaya's files from. Never started (its profile is never enabled).
   ollaya-fork:
@@ -70,3 +120,4 @@ services:
 
 volumes:
   ollaya_data:
+  embeddings_cache:
