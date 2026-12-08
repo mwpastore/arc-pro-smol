@@ -101,6 +101,8 @@ stat -c '%n %g' /dev/dri/renderD128 /dev/dri/card0
 # so clients use a single credential for both endpoints (see "Embeddings and reranking next to
 # Ollaya" below).
 (umask 077; k="$(openssl rand -hex 24)"; printf 'LLAMA_API_KEY=%s\n' "$k" > embeddings.env; printf 'LLAMA_API_KEY=%s\n' "$k" > reranker.env)
+# And one for the vision/extraction server (Qwen3-VL).
+(umask 077; printf 'LLAMA_API_KEY=%s\n' "$(openssl rand -hex 24)" > vision.env)
 
 # Build the images and start the server (and the embeddings server): the fork's Rust build takes a few minutes the first
 # time. ollaya-warm then downloads jevk5 (~4.5 GB, from the author's Hugging Face repo) the first
@@ -205,11 +207,35 @@ curl -s localhost:11438/v1/models | jq -r '.data[].id'
 The direct ports (11436, 11437) stay as they are; the front is purely additive. `/v1/models`
 through the front is a static list (see `nginx.conf`) — update it if you swap a model.
 
+### Vision and extraction: Qwen3-VL
+
+The `vision` service (port 11439) runs [Qwen3-VL-4B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF)
+(Q8_0, the official Qwen GGUF, plus its mmproj projector, fetched at start-up) for OCR and
+structured extraction from images — receipts, documents, worksheets — through the ordinary
+`/v1/chat/completions` image input:
+
+```sh
+. ./vision.env
+curl -s localhost:11439/v1/chat/completions \
+  -H "Authorization: Bearer $LLAMA_API_KEY" -H 'Content-Type: application/json' -d '{
+  "messages": [{"role": "user", "content": [
+    {"type": "text", "text": "Extract from this receipt as JSON: merchant, date, total, items."},
+    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,"...}}
+  ]}],
+  "temperature": 0
+}' | jq -r '.choices[0].message.content'
+```
+
+Verified on the B50: it reads photos of documents and answers extraction prompts with correct
+JSON (title, publisher, date, sections of a research report). Send images as base64 data URLs in
+the `image_url` field; `temperature: 0` keeps extraction repeatable. With jevk5, the embeddings
+and the reranker loaded, the four models use ~13 of the B50's 16 GiB.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `docker-compose.yaml` | `ollaya` (the server, SYCL), `ollaya-warm` (one-shot: pulls and loads the model at `up`), `embeddings` and `reranker` (llama.cpp's server with Qwen3-Embedding and Qwen3-Reranker, SYCL), `retrieval-front` (nginx: one URL for both retrieval endpoints) and `ollaya-fork` (build-only: the fork's image). |
+| `docker-compose.yaml` | `ollaya` (the server, SYCL), `ollaya-warm` (one-shot: pulls and loads the model at `up`), `embeddings` and `reranker` (llama.cpp's server with Qwen3-Embedding and Qwen3-Reranker, SYCL), `vision` (Qwen3-VL for OCR/extraction), `retrieval-front` (nginx: one URL for both retrieval endpoints) and `ollaya-fork` (build-only: the fork's image). |
 | `docker-compose.vulkan.yaml` | Override for stock Ollaya on Vulkan instead. |
 | `ollaya/` | Submodule: the Ollaya fork (llama.cpp v1.1.1, `sycl` device), with its `Dockerfile.fork`. |
 | `Dockerfile.ollaya-sycl` | The forked Ollaya on Intel's omix (oneAPI) runtime, with oneDNN. |
@@ -218,6 +244,7 @@ through the front is a static list (see `nginx.conf`) — update it if you swap 
 | `ollaya.env` | `OLLAYA_API_KEY`. Not in git; you create it (see Quick start). |
 | `embeddings.env` | `LLAMA_API_KEY` for the embeddings server. Not in git; you create it (see Quick start). Same value as `reranker.env`. |
 | `reranker.env` | `LLAMA_API_KEY` for the reranking server. Not in git; you create it (see Quick start). Same value as `embeddings.env`. |
+| `vision.env` | `LLAMA_API_KEY` for the vision server. Not in git; you create it (see Quick start). |
 | `nginx.conf` | The `retrieval-front` routes: `/v1/embeddings` → embeddings, `/v1/rerank` → reranker, static `/v1/models`. |
 | `bench/` | `jevk5.py`, a latency benchmark that compares two Ollaya servers, and results for every setup tried on the B50 and for an RTX 4060 Ti. See [bench/README.md](bench/README.md). |
 | `renovate.json` | Renovate config: new Ollaya and omix releases, new fork commits, and the pinned llama.cpp server image, with what to check before merging. |

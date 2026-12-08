@@ -1,4 +1,5 @@
 ollaya.env
 embeddings.env
 reranker.env
+vision.env
 bench/out/
