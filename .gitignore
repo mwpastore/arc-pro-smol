@@ -1,3 +1,4 @@
 ollaya.env
 embeddings.env
+reranker.env
 bench/out/

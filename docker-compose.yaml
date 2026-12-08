@@ -81,6 +81,8 @@ services:
       - "8192" # ~0.9 GiB of KV cache; the model supports 32,768 if chunks ever need it
     # LLAMA_API_KEY (untracked, like ollaya.env): llama-server reads it from the environment.
     # Without it anyone on the LAN could run queries.
+    # embeddings.env and reranker.env hold the same key, so clients can use one
+    # credential for both endpoints.
     env_file:
       - path: ./embeddings.env
         required: true
@@ -107,6 +109,59 @@ services:
       timeout: 5s
       retries: 3
 
+  # Reranking, same image and pattern: Qwen3-Reranker scores query/document pairs, for reordering
+  # embedding search results. Serves the Cohere-style /v1/rerank. ggml-org's own conversion:
+  # community Qwen3-Reranker GGUFs are broken (llama.cpp #16407, garbage 1e-23 scores); this one
+  # carries the reranker head and its metadata sets pooling=rank, so only --rerank is needed.
+  reranker:
+    image: ghcr.io/ggml-org/llama.cpp:server-intel-v1.1.1
+    restart: unless-stopped
+    command:
+      - --hf-repo
+      - ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF
+      # Not :Q8_0 shorthand: the file isn't named <repo>-Q8_0.gguf.
+      - --hf-file
+      - qwen3-reranker-0.6b-q8_0.gguf
+      - --rerank
+      - --host
+      - 0.0.0.0
+      - --ctx-size
+      - "8192"
+    # LLAMA_API_KEY (untracked, like the others). llama-server reads it from the environment.
+    env_file:
+      - path: ./reranker.env
+        required: true
+    environment:
+      - KMP_BLOCKTIME=0
+      - GGML_SYCL_ENABLE_DNN=0
+    volumes:
+      - reranker_cache:/root/.cache/llama.cpp
+    devices:
+      - ${GPU_RENDER:-/dev/dri/renderD128}:${GPU_RENDER:-/dev/dri/renderD128}
+      - ${GPU_CARD:-/dev/dri/card0}:${GPU_CARD:-/dev/dri/card0}
+    ports:
+      # Next to Ollaya's 11435 and the embeddings' 11436.
+      - "11437:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -H \"Authorization: Bearer $$LLAMA_API_KEY\" http://localhost:8080/health || exit 1"]
+      start_period: 5m
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # One URL for embeddings and reranking, for clients that only let you name one
+  # endpoint (Open WebUI). See nginx.conf.
+  retrieval-front:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "11438:8080"
+    depends_on:
+      - embeddings
+      - reranker
+
   # Build-only: the fork's own image (Rust build plus ggml-org's b12977 SYCL libraries), which
   # Dockerfile.ollaya-sycl copies Ollaya's files from. Never started (its profile is never enabled).
   ollaya-fork:
@@ -121,3 +176,4 @@ services:
 volumes:
   ollaya_data:
   embeddings_cache:
+  reranker_cache:
