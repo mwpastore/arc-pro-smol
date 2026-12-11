@@ -1,15 +1,29 @@
 """Open WebUI "External Document Extraction" adapter.
 
 Speaks Open WebUI's contract (PUT /process, raw bytes in, {page_content,
-metadata} or a list of those out) and translates to the Qwen3-VL `vision`
-service: images go straight to the VLM, PDFs are rasterized with poppler
-and sent one page at a time, so each page becomes its own retrievable
-Document.
+metadata} or a list of those out) and translates to a vision model: images
+go straight to it, PDFs are rasterized with poppler and sent one page at a
+time, so each page becomes its own retrievable Document.
+
+The OCR call goes to marv, the lab's model router (which resolves the model
+to the `vision` service), rather than to the engine directly: routing, a
+revocable per-client credential, `:local-only` enforcement and a decision
+record per page. Point VLM_URL at the vision service instead and this still
+works standalone -- llama.cpp ignores the model field, so the default name
+below simply goes unread.
 
 Configuration (environment):
   EXTRACT_API_KEY  bearer key Open WebUI must send (required)
-  LLAMA_API_KEY    key for the vision service (mounted from vision.env)
-  VLM_URL          vision service base URL (default http://vision:8080)
+  VLM_KEY          bearer key for the OCR endpoint (required); through marv
+                   this is a virtual key, not the engine's own
+  VLM_URL          OCR base URL, without the /v1 suffix
+                   (default http://vision:8080, this compose's vision service)
+  VLM_MODEL        model named on the request (default virtual/vision).
+                   Required through marv: a missing model is a 400.
+  SSL_CERT_FILE    trust file for the internal CA marv's TLS cert chains to,
+                   set in compose. httpx verifies against certifi, which
+                   knows nothing about a lab CA, and the Python image has no
+                   system store of its own.
 """
 
 import base64
@@ -23,7 +37,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 VLM_URL = os.environ.get("VLM_URL", "http://vision:8080")
-VLM_KEY = os.environ["LLAMA_API_KEY"]
+VLM_KEY = os.environ["VLM_KEY"]
+VLM_MODEL = os.environ.get("VLM_MODEL", "virtual/vision")
 API_KEY = os.environ["EXTRACT_API_KEY"]
 
 # For RAG the goal is faithful text, not commentary: Open WebUI chunks and
@@ -43,9 +58,10 @@ app = FastAPI()
 
 
 async def ocr(data: bytes, mime: str) -> str:
-    """One VLM call; returns the extracted text."""
+    """One VLM call through the router; returns the extracted text."""
     b64 = base64.b64encode(data).decode()
     payload = {
+        "model": VLM_MODEL,
         "messages": [{"role": "user", "content": [
             {"type": "text", "text": PROMPT},
             {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},

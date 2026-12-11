@@ -196,41 +196,42 @@ services:
       retries: 3
 
   # Open WebUI's "External Document Extraction" engine: PUT /process with the raw
-  # file bytes in, {page_content, metadata} out (see extract.py). Images go to the
-  # vision service; PDFs are rasterized and sent one page at a time, one Document
+  # file bytes in, {page_content, metadata} out (see extract.py). Each page goes to
+  # the OCR endpoint; PDFs are rasterized and sent one page at a time, one Document
   # per page. Reachable from another box on http://<host>:11440.
+  #
+  # The OCR call goes through marv rather than straight to the vision service, which
+  # changes three things: the request must name a model (marv 400s without one, so
+  # VLM_MODEL is not decoration), the credential is a marv virtual key and no longer
+  # the vision server's own (vision.env is not mounted here -- mint the key in marv's
+  # config with force_local_only and allowed_models: ["virtual/vision"], so a dead
+  # vision server fails the extraction instead of falling back to a hosted VLM with
+  # someone's documents in it), and marv serves TLS from the lab CA the image doesn't
+  # ship. httpx verifies against certifi rather than the host's trust store, so the
+  # root goes in read-only and SSL_CERT_FILE points at it.
   extract:
     build:
       context: .
       dockerfile: Dockerfile.extract
     image: llamacpp-extract:local
     restart: unless-stopped
-    # EXTRACT_API_KEY is this service's own; LLAMA_API_KEY (from vision.env) is the
-    # key it presents to the vision service.
+    # EXTRACT_API_KEY is this service's own (what Open WebUI presents); VLM_KEY is
+    # what it presents outward, to marv.
     env_file:
       - path: ./extract.env
         required: true
-      - path: ./vision.env
-        required: true
     environment:
-      - VLM_URL=http://vision:8080
+      - VLM_URL=https://marv.shire.lab.home.arpa
+      - VLM_MODEL=virtual/vision
+      - SSL_CERT_FILE=/etc/ssl/lab-root-ca.crt
+    volumes:
+      # The lab's root CA (public; the leaf marv serves rotates daily). Its contents
+      # and fingerprint are in the file's header, so a swap is visible in review.
+      - ./ca/oobak.org-root-ca-1.crt:/etc/ssl/lab-root-ca.crt:ro
     ports:
       - "11440:8080"
-    depends_on:
-      - vision
-
-  # One URL for embeddings and reranking, for clients that only let you name one
-  # endpoint (Open WebUI). See nginx.conf.
-  retrieval-front:
-    image: nginx:1.29-alpine
-    restart: unless-stopped
-    volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    ports:
-      - "11438:8080"
-    depends_on:
-      - embeddings
-      - reranker
+    # No depends_on: the router is not in this stack, and a marv or vision server that
+    # is down should fail the one request, not block the adapter's start-up.
 
   # Build-only: the fork's own image (Rust build plus ggml-org's b12977 SYCL libraries), which
   # Dockerfile.ollaya-sycl copies Ollaya's files from. Never started (its profile is never enabled).

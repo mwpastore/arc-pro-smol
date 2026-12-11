@@ -103,8 +103,12 @@ stat -c '%n %g' /dev/dri/renderD128 /dev/dri/card0
 (umask 077; k="$(openssl rand -hex 24)"; printf 'LLAMA_API_KEY=%s\n' "$k" > embeddings.env; printf 'LLAMA_API_KEY=%s\n' "$k" > reranker.env)
 # And one for the vision/extraction server (Qwen3-VL).
 (umask 077; printf 'LLAMA_API_KEY=%s\n' "$(openssl rand -hex 24)" > vision.env)
-# And one for the extraction adapter's own key.
+# And one for the extraction adapter's own inbound key (what Open WebUI presents to it).
 (umask 077; printf 'EXTRACT_API_KEY=%s\n' "$(openssl rand -hex 24)" > extract.env)
+# Plus the credential it presents outward, to marv: a virtual key minted in marv's own config
+# (`doc-extraction`, force_local_only, allowed_models: ["virtual/vision"]) and copied here.
+# See "Document extraction for Open WebUI" below.
+printf 'VLM_KEY=<the marv doc-extraction virtual key>\n' >> extract.env
 
 # Build the images and start the server (and the embeddings server): the fork's Rust build takes a few minutes the first
 # time. ollaya-warm then downloads jevk5 (~4.5 GB, from the author's Hugging Face repo) the first
@@ -191,34 +195,46 @@ Use ggml-org's own conversion: most community Qwen3-Reranker GGUFs are missing t
 tensors and return garbage scores (llama.cpp #16407). Requests without the key from `reranker.env`
 get HTTP 401. No TLS either, same advice as Ollaya.
 
-### One endpoint for both
+### One endpoint for both: marv
 
-`retrieval-front` (nginx, port 11438) routes `/v1/embeddings` to the embeddings service and
-`/v1/rerank` to the reranker (see `nginx.conf`), and both `embeddings.env` and `reranker.env`
-hold the same key — so a client that only lets you name one endpoint and one credential
-(Open WebUI's retrieval settings) can point at `http://<host>:11438` with either model:
+Open WebUI lets you name one endpoint and one credential for retrieval. That used to be
+`retrieval-front`, an nginx proxy on port 11438; it's gone, because the lab's model router —
+[marv](https://github.com/mwpastore/marv) — passes `/v1/embeddings` and `/v1/rerank` through and
+routes them by model name, so one URL and one key cover both engines, and the routing brings what a
+proxy doesn't have: a per-client key you can revoke and budget, `:local-only` enforcement, circuit
+breakers, and a decision record per call. Its config (`k8s/gitops/marv/config.base.yaml` in the
+homelab repo) declares one provider per server here, aliased from each engine's real model ID
+(`Qwen/Qwen3-Embedding-0.6B-*` → `qwen3-embedding-0.6b`), and exposes two simple virtual models:
 
 ```sh
-. ./reranker.env   # one key for both
-# embeddings and rerank both work here:
-curl -s localhost:11438/v1/models | jq -r '.data[].id'
-# qwen3-embedding-0.6b
-# qwen3-reranker-0.6b
+# Any marv virtual key that may name them; the Open WebUI key already does.
+curl -s https://marv.shire.lab.home.arpa/v1/models | jq -r '.data[].id' | grep virtual/
+# virtual/embeddings
+# virtual/reranker
 ```
 
-The direct ports (11436, 11437) stay as they are; the front is purely additive. `/v1/models`
-through the front is a static list (see `nginx.conf`) — update it if you swap a model.
+Both engines in Open WebUI then take that base URL and that key. Two of marv's behaviours matter
+when a retrieval endpoint is misconfigured: an unknown model is a 404 and never the router's
+catch-all — a `--embeddings` server will answer 200 with vectors from whatever chat model caught the
+request, which reads as working while it corrupts the index — and neither virtual model carries a
+fallback, because a hosted embeddings server returns a different vector space than the one the
+existing index is built in.
+
+The direct ports (11436, 11437) stay open for testing from this host. Note that Open WebUI's
+retrieval engines are ConfigVars held in its database: the HelmRelease's env block seeds them only
+on a fresh database, so an existing install is changed in the admin UI.
 
 ### Document extraction for Open WebUI
 
 The `extract` service (port 11440, `extract.py`) implements Open WebUI's
 [External Document Extraction](https://docs.openwebui.com/features/chat-conversations/rag/document-extraction/external)
 contract: `PUT /process` with raw file bytes in, `{page_content, metadata}` (or a list) out. It
-sends images to the vision service for OCR, and rasterizes PDFs (`pdftoppm`, 150 dpi) one page at
-a time, returning one retrievable Document per page. In Open WebUI (on any box that can reach
-port 11440): Settings → Documents → Content Extraction Engine = **External**, Document Loader URL
-`http://<this-host>:11440`, API key from `extract.env`. Supported uploads: images and PDFs
-(other types get 415; Open WebUI's built-in loaders handle those if you route them elsewhere).
+names `virtual/vision` on each page and lets marv route it (to the `vision` service) for OCR, and
+rasterizes PDFs (`pdftoppm`, 150 dpi) one page at a time, returning one retrievable Document per
+page. In Open WebUI (on any box that can reach port 11440): Settings → Documents → Content
+Extraction Engine = **External**, Document Loader URL `http://<this-host>:11440`, API key from
+`extract.env`. Supported uploads: images and PDFs (other types get 415; Open WebUI's built-in
+loaders handle those if you route them elsewhere).
 
 ```sh
 . ./extract.env
@@ -231,6 +247,21 @@ curl -s -X PUT http://localhost:11440/process \
 Extraction speed is bounded by the vision service: ~2–3 minutes per image or PDF page at Q8_0 on
 the B50, so a 14-page paper takes ~12 minutes; receipts (less text) are quicker. `temperature: 0`
 keeps results repeatable.
+
+Routing the OCR call rather than pointing it at the engine costs three things, and buys the reason
+for the whole detour. The request has to name a model (`VLM_MODEL`, default `virtual/vision`):
+llama.cpp ignores the field, marv 400s without it. The credential becomes `VLM_KEY`, a marv virtual
+key minted in marv's config — `doc-extraction`, `force_local_only: true`,
+`allowed_models: ["virtual/vision"]` — so the adapter no longer holds the vision server's own key.
+And that pairing is the point: receipts and documents are the most private thing this stack touches,
+so a dead vision server must *fail* the extraction instead of falling back to a hosted VLM, and an
+adapter left naming a stale model must be refused rather than quietly served by `catch_all`.
+Last, marv serves TLS from the lab CA, so `ca/oobak.org-root-ca-1.crt` is mounted and named in
+`SSL_CERT_FILE`: httpx verifies against `certifi`, which knows nothing about a lab CA, and the
+container's Python has no system store to fall back on.
+
+Set `VLM_URL=http://vision:8080` (and `VLM_KEY` to `vision.env`'s key) to run the adapter against
+the engine directly, with no router in the path; the model field simply goes unread.
 
 ### Vision and extraction: Qwen3-VL
 
@@ -256,11 +287,15 @@ JSON (title, publisher, date, sections of a research report). Send images as bas
 the `image_url` field; `temperature: 0` keeps extraction repeatable. With jevk5, the embeddings
 and the reranker loaded, the four models use ~13 of the B50's 16 GiB.
 
+Name it `virtual/vision` through marv (or, directly, `llamacpp-vision[iapetus]/qwen3-vl-4b`). Don't
+route by the `--hf-file` name: the server reports its model as the `--hf-repo` name —
+`Qwen/Qwen3-VL-4B-Instruct-GGUF` — which is what marv's alias matches.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `docker-compose.yaml` | `ollaya` (the server, SYCL), `ollaya-warm` (one-shot: pulls and loads the model at `up`), `embeddings` and `reranker` (llama.cpp's server with Qwen3-Embedding and Qwen3-Reranker, SYCL), `vision` (Qwen3-VL for OCR/extraction), `retrieval-front` (nginx: one URL for both retrieval endpoints) and `ollaya-fork` (build-only: the fork's image). |
+| `docker-compose.yaml` | `ollaya` (the server, SYCL), `ollaya-warm` (one-shot: pulls and loads the model at `up`), `embeddings` and `reranker` (llama.cpp's server with Qwen3-Embedding and Qwen3-Reranker, SYCL), `vision` (Qwen3-VL for OCR/extraction), `extract` (the Open WebUI document-extraction adapter) and `ollaya-fork` (build-only: the fork's image). |
 | `docker-compose.vulkan.yaml` | Override for stock Ollaya on Vulkan instead. |
 | `ollaya/` | Submodule: the Ollaya fork (llama.cpp v1.1.1, `sycl` device), with its `Dockerfile.fork`. |
 | `Dockerfile.ollaya-sycl` | The forked Ollaya on Intel's omix (oneAPI) runtime, with oneDNN. |
@@ -270,9 +305,9 @@ and the reranker loaded, the four models use ~13 of the B50's 16 GiB.
 | `embeddings.env` | `LLAMA_API_KEY` for the embeddings server. Not in git; you create it (see Quick start). Same value as `reranker.env`. |
 | `reranker.env` | `LLAMA_API_KEY` for the reranking server. Not in git; you create it (see Quick start). Same value as `embeddings.env`. |
 | `vision.env` | `LLAMA_API_KEY` for the vision server. Not in git; you create it (see Quick start). |
-| `extract.env` | `EXTRACT_API_KEY` for the extraction adapter. Not in git; you create it (see Quick start). |
-| `extract.py`, `Dockerfile.extract` | The Open WebUI external document-extraction adapter (images + PDFs → the vision service). |
-| `nginx.conf` | The `retrieval-front` routes: `/v1/embeddings` → embeddings, `/v1/rerank` → reranker, static `/v1/models`. |
+| `extract.env` | `EXTRACT_API_KEY` (inbound, from Open WebUI) and `VLM_KEY` (outbound, a marv virtual key). Not in git; you create them (see Quick start). |
+| `extract.py`, `Dockerfile.extract` | The Open WebUI external document-extraction adapter (images + PDFs → marv → the vision service). |
+| `ca/oobak.org-root-ca-1.crt` | The lab's root CA, mounted into `extract` so it can verify marv's TLS certificate. Public; header carries its fingerprint. |
 | `bench/` | `jevk5.py`, a latency benchmark that compares two Ollaya servers, and results for every setup tried on the B50 and for an RTX 4060 Ti. See [bench/README.md](bench/README.md). |
 | `renovate.json` | Renovate config: new Ollaya and omix releases, new fork commits, and the pinned llama.cpp server image, with what to check before merging. |
 

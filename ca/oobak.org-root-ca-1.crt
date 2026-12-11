@@ -1,0 +1,18 @@
+# oobak.org Root CA -- the lab's trust anchor, which the certificate marv serves
+# chains to. Public by nature (a root CA cert is not a secret); committed here so
+# the stack reproduces without depending on the host's own trust store.
+#   subject/issuer  O=oobak.org, CN=oobak.org Root CA  (self-signed)
+#   valid           2026-01-13 .. 2036-01-11
+#   sha256          B7:0F:7D:26:8F:ED:FA:51:F3:88:DE:54:61:40:19:F4:B6:83:51:15:70:0C:99:7F:61:01:50:C3:89:74:03:14
+# Verify a replacement before committing it: openssl x509 -in <file> -noout -subject -dates -fingerprint -sha256
+-----BEGIN CERTIFICATE-----
+MIIBozCCAUmgAwIBAgIQTC/F7wd+b5twfBaRsG7zuzAKBggqhkjOPQQDAjAwMRIw
+EAYDVQQKEwlvb2Jhay5vcmcxGjAYBgNVBAMTEW9vYmFrLm9yZyBSb290IENBMB4X
+DTI2MDExMzIyMzEwN1oXDTM2MDExMTIyMzEwN1owMDESMBAGA1UEChMJb29iYWsu
+b3JnMRowGAYDVQQDExFvb2Jhay5vcmcgUm9vdCBDQTBZMBMGByqGSM49AgEGCCqG
+SM49AwEHA0IABDM8FT4kakLFF53i7atGs24DeTlOpHzs7FT5OBUWiScZOmCVBfSk
+G+yfGLJ1evQaH+ZTRzYvcfIN12whPrlTRVejRTBDMA4GA1UdDwEB/wQEAwIBBjAS
+BgNVHRMBAf8ECDAGAQH/AgEBMB0GA1UdDgQWBBRAJqMPD9uGn2ynFUT2KaXQN3ac
+FDAKBggqhkjOPQQDAgNIADBFAiEAydQyf2Ab53ICsK2IOKGaTTq4dtRGl3aqwSPt
+qOX4V8MCIHbehb2ujoiqPaF3z162dU3ZS0kFuy1CDkp0FIeSAkqE
+-----END CERTIFICATE-----
