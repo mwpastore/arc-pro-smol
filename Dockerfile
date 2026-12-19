@@ -2,7 +2,7 @@
 # Build context: the fork source (./prism-llama.cpp), e.g.
 #   docker build -f Dockerfile prism-llama.cpp
 
-ARG OMIX_VERSION=0.5.0
+ARG OMIX_VERSION=0.6.0
 
 # Web UI, embedded into llama-server at build time.
 FROM docker.io/node:26-bookworm-slim AS ui
