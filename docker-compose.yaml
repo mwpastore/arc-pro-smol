@@ -38,7 +38,7 @@ services:
       context: ./prism-llama.cpp
       dockerfile: ../Dockerfile
       args:
-        OMIX_VERSION: 0.5.0
+        OMIX_VERSION: 0.6.0
         # Arc Pro B50 / B580 = Battlemage G21. Compiles GPU kernels ahead of
         # time for this device and enables the PTQ1_0/PQ2_0 XMX kernels.
         SYCL_DEVICE_ARCH: bmg-g21
